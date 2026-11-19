@@ -14,11 +14,12 @@ Couleur Tempo et jour EJP d'aujourd'hui et de demain dans Home Assistant, **sans
 
 [![Ouvrir dans HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=jourtempo&repository=ha-jourtempo&category=integration)
 
-1. Dans HACS, ouvrez le menu ⋮, **Dépôts personnalisés**, collez `https://github.com/jourtempo/ha-jourtempo` et choisissez la catégorie **Intégration**.
-2. Cherchez **Jour Tempo**, téléchargez-le, puis redémarrez Home Assistant.
-3. **Paramètres**, **Appareils et services**, **Ajouter une intégration**, **Jour Tempo**. Validez : c'est tout.
+1. Dans HACS, cherchez **Jour Tempo**, cliquez **Télécharger**, puis redémarrez Home Assistant.
+2. **Paramètres**, **Appareils et services**, **Ajouter une intégration**, **Jour Tempo**. Validez : c'est tout.
 
 [![Ajouter l'intégration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=jourtempo)
+
+> Jour Tempo n'apparaît pas encore dans votre HACS ? Rechargez la liste (menu ⋮, **Recharger**) ou ajoutez-le à la main : menu ⋮, **Dépôts personnalisés**, collez `https://github.com/jourtempo/ha-jourtempo`, catégorie **Intégration**.
 
 ### À la main
 
