@@ -14,7 +14,7 @@ blueprint:
   input:
     tomorrow_sensor:
       name: Tomorrow's colour sensor
-      description: Sensor giving tomorrow's Tempo colour or EJP status (e.g. sensor.couleur_tempo_demain).
+      description: Sensor giving tomorrow's Tempo colour or EJP status (e.g. "Couleur Tempo demain" or "EJP demain").
       selector:
         entity:
           domain: sensor
