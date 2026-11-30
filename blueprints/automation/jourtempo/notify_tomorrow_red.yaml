@@ -1,0 +1,57 @@
+blueprint:
+  name: Tempo / EJP – notify the day before a red or EJP day
+  description: >
+    Sends a notification to your phone as soon as tomorrow is announced as an EDF Tempo red day
+    (or an EJP day), so you can shift heating, the water heater or car charging before 06:00.
+
+    Works with any sensor whose state becomes a given value when tomorrow is a red day, for example
+    "Couleur Tempo demain" (state `rouge`) or "EJP demain" (state `ejp`) from the Jour Tempo integration
+    (HACS, https://github.com/jourtempo/ha-jourtempo).
+
+    Envoie une notification dès que demain est annoncé jour rouge Tempo (ou jour EJP).
+  domain: automation
+  source_url: https://github.com/jourtempo/ha-jourtempo/blob/main/blueprints/automation/jourtempo/notify_tomorrow_red.yaml
+  input:
+    tomorrow_sensor:
+      name: Tomorrow's colour sensor
+      description: Sensor giving tomorrow's Tempo colour or EJP status (e.g. sensor.couleur_tempo_demain).
+      selector:
+        entity:
+          domain: sensor
+    red_state:
+      name: State that means "red day tomorrow"
+      description: "`rouge` for the Tempo colour sensor, `ejp` for the EJP sensor."
+      default: rouge
+      selector:
+        text:
+    notify_device:
+      name: Phone to notify
+      description: Device running the Home Assistant Companion app.
+      selector:
+        device:
+          integration: mobile_app
+    title:
+      name: Notification title
+      default: "Demain : jour rouge Tempo"
+      selector:
+        text:
+    message:
+      name: Notification message
+      default: "Heures pleines de 6 h à 22 h demain : lancez ballon, lave-linge et recharge cette nuit."
+      selector:
+        text:
+          multiline: true
+
+mode: single
+
+trigger:
+  - platform: state
+    entity_id: !input tomorrow_sensor
+    to: !input red_state
+
+action:
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: !input title
+    message: !input message
