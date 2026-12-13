@@ -3,11 +3,47 @@
     "step": {
       "user": {
         "title": "Jour Tempo",
-        "description": "Today's and tomorrow's EDF Tempo colour and EJP day, from the free jourtempo.fr API. No key or account needed: submit to add the sensors."
+        "description": "No key or account. Pick your contract to also get the live price per kWh, or keep \"Colours only\".",
+        "data": {
+          "contrat": "Your electricity contract",
+          "puissance": "Subscribed power"
+        },
+        "data_description": {
+          "puissance": "Shown on your bill. Used for the price and the standing charge."
+        }
+      },
+      "hc": {
+        "title": "Your off-peak hours",
+        "description": "They are on your bill or on your Linky meter.",
+        "data": {
+          "heures_creuses": "Off-peak hours",
+          "heures_creuses_ete": "Off-peak hours from April to October",
+          "prix_hp": "Peak price",
+          "prix_hc": "Off-peak price"
+        },
+        "data_description": {
+          "heures_creuses": "Examples: 22:30-6:30, or 1:00-7:00, 12:30-14:30.",
+          "heures_creuses_ete": "Only if your contract has different hours in summer.",
+          "prix_hp": "In euros, taxes included. Leave empty on EDF's regulated tariff: the price updates by itself.",
+          "prix_hc": "In euros, taxes included. Leave empty on EDF's regulated tariff: the price updates by itself."
+        }
+      },
+      "base": {
+        "title": "Price per kWh",
+        "description": "On EDF's regulated tariff, submit without filling anything.",
+        "data": {
+          "prix_base": "Price per kWh"
+        },
+        "data_description": {
+          "prix_base": "In euros, taxes included. Leave empty on EDF's regulated tariff: the price updates by itself."
+        }
       }
     },
     "error": {
-      "cannot_connect": "Cannot reach jourtempo.fr. Check Home Assistant's internet connection and try again."
+      "cannot_connect": "Cannot reach jourtempo.fr. Check Home Assistant's internet connection and try again.",
+      "plages_invalides": "Hours not understood. Example: 22:30-6:30, or 1:00-7:00, 12:30-14:30.",
+      "plages_vides": "Enter your off-peak hours.",
+      "deux_prix": "Fill in both prices, or none."
     },
     "abort": {
       "already_configured": "Jour Tempo is already configured.",
@@ -18,27 +54,170 @@
     "sensor": {
       "couleur_aujourdhui": {
         "name": "Tempo colour today",
-        "state": { "bleu": "Blue", "blanc": "White", "rouge": "Red" }
+        "state": {
+          "bleu": "Blue",
+          "blanc": "White",
+          "rouge": "Red"
+        }
       },
       "couleur_demain": {
         "name": "Tempo colour tomorrow",
-        "state": { "bleu": "Blue", "blanc": "White", "rouge": "Red" }
+        "state": {
+          "bleu": "Blue",
+          "blanc": "White",
+          "rouge": "Red"
+        }
       },
-      "jours_restants_bleu": { "name": "Blue days left" },
-      "jours_restants_blanc": { "name": "White days left" },
-      "jours_restants_rouge": { "name": "Red days left" },
+      "jours_restants_bleu": {
+        "name": "Blue days left"
+      },
+      "jours_restants_blanc": {
+        "name": "White days left"
+      },
+      "jours_restants_rouge": {
+        "name": "Red days left"
+      },
       "ejp_aujourdhui": {
         "name": "EJP today",
-        "state": { "ejp": "EJP day", "normal": "Normal day", "non_verifie": "Not published yet", "hors_saison": "Off season" }
+        "state": {
+          "ejp": "EJP day",
+          "normal": "Normal day",
+          "non_verifie": "Not published yet",
+          "hors_saison": "Off season"
+        }
       },
       "ejp_demain": {
         "name": "EJP tomorrow",
-        "state": { "ejp": "EJP day", "normal": "Normal day", "non_verifie": "Not published yet", "hors_saison": "Off season" }
+        "state": {
+          "ejp": "EJP day",
+          "normal": "Normal day",
+          "non_verifie": "Not published yet",
+          "hors_saison": "Off season"
+        }
       },
-      "ejp_jours_restants": { "name": "EJP days left" }
+      "ejp_jours_restants": {
+        "name": "EJP days left"
+      },
+      "prix_kwh": {
+        "name": "Price per kWh"
+      },
+      "abonnement": {
+        "name": "Monthly standing charge"
+      },
+      "periode": {
+        "name": "Tariff period",
+        "state": {
+          "base": "Base",
+          "hp": "Peak hours",
+          "hc": "Off-peak hours",
+          "bleu_hp": "Blue, peak",
+          "bleu_hc": "Blue, off-peak",
+          "blanc_hp": "White, peak",
+          "blanc_hc": "White, off-peak",
+          "rouge_hp": "Red, peak",
+          "rouge_hc": "Red, off-peak",
+          "ejp_normal": "Normal hours",
+          "ejp_pointe": "EJP peak"
+        }
+      },
+      "prochain_changement": {
+        "name": "Next price change"
+      },
+      "color_today": {
+        "name": "Tempo colour today (English codes)",
+        "state": {
+          "blue": "Blue",
+          "white": "White",
+          "red": "Red"
+        }
+      },
+      "color_tomorrow": {
+        "name": "Tempo colour tomorrow (English codes)",
+        "state": {
+          "blue": "Blue",
+          "white": "White",
+          "red": "Red"
+        }
+      }
     },
     "binary_sensor": {
-      "demain_rouge": { "name": "Red tomorrow" }
+      "demain_rouge": {
+        "name": "Red tomorrow"
+      },
+      "apres_demain_rouge": {
+        "name": "Red in two days"
+      },
+      "heures_creuses": {
+        "name": "Off-peak hours"
+      },
+      "prix_fort": {
+        "name": "Highest price hours"
+      }
+    },
+    "calendar": {
+      "tempo": {
+        "name": "Tempo days"
+      },
+      "ejp": {
+        "name": "EJP days"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Jour Tempo",
+        "description": "No key or account. Pick your contract to also get the live price per kWh, or keep \"Colours only\".",
+        "data": {
+          "contrat": "Your electricity contract",
+          "puissance": "Subscribed power"
+        },
+        "data_description": {
+          "puissance": "Shown on your bill. Used for the price and the standing charge."
+        }
+      },
+      "hc": {
+        "title": "Your off-peak hours",
+        "description": "They are on your bill or on your Linky meter.",
+        "data": {
+          "heures_creuses": "Off-peak hours",
+          "heures_creuses_ete": "Off-peak hours from April to October",
+          "prix_hp": "Peak price",
+          "prix_hc": "Off-peak price"
+        },
+        "data_description": {
+          "heures_creuses": "Examples: 22:30-6:30, or 1:00-7:00, 12:30-14:30.",
+          "heures_creuses_ete": "Only if your contract has different hours in summer.",
+          "prix_hp": "In euros, taxes included. Leave empty on EDF's regulated tariff: the price updates by itself.",
+          "prix_hc": "In euros, taxes included. Leave empty on EDF's regulated tariff: the price updates by itself."
+        }
+      },
+      "base": {
+        "title": "Price per kWh",
+        "description": "On EDF's regulated tariff, submit without filling anything.",
+        "data": {
+          "prix_base": "Price per kWh"
+        },
+        "data_description": {
+          "prix_base": "In euros, taxes included. Leave empty on EDF's regulated tariff: the price updates by itself."
+        }
+      }
+    },
+    "error": {
+      "plages_invalides": "Hours not understood. Example: 22:30-6:30, or 1:00-7:00, 12:30-14:30.",
+      "plages_vides": "Enter your off-peak hours.",
+      "deux_prix": "Fill in both prices, or none."
+    }
+  },
+  "selector": {
+    "contrat": {
+      "options": {
+        "aucun": "Colours only",
+        "tempo": "Tempo",
+        "hc": "Peak / off-peak",
+        "base": "Base (flat price)",
+        "ejp": "EJP"
+      }
     }
   }
 }

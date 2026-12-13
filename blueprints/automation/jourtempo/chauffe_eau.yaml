@@ -1,0 +1,72 @@
+blueprint:
+  name: Jour Tempo – chauffe-eau aux heures creuses, jamais au prix fort
+  description: >
+    Allume le chauffe-eau pendant les heures creuses et le coupe le reste du temps. Les jours rouges et EJP, il ne
+    chauffe donc jamais au prix fort. Un interrupteur facultatif permet de forcer la marche (invités, retour de vacances).
+
+    Demande l'intégration Jour Tempo 1.1 avec un contrat Tempo ou heures pleines / heures creuses.
+    À brancher sur un contacteur ou un module prévu pour la puissance du ballon, pas sur une simple prise connectée.
+  domain: automation
+  source_url: https://github.com/jourtempo/ha-jourtempo/blob/main/blueprints/automation/jourtempo/chauffe_eau.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    chauffe_eau:
+      name: Commande du chauffe-eau
+      selector:
+        entity:
+          domain: [switch, input_boolean]
+    heures_creuses:
+      name: Heures creuses
+      description: Capteur « Heures creuses » de Jour Tempo.
+      default: binary_sensor.jourtempo_heures_creuses
+      selector:
+        entity:
+          domain: binary_sensor
+    marche_forcee:
+      name: Marche forcée (facultatif)
+      description: Tant que cet interrupteur est allumé, le chauffe-eau reste allumé.
+      default: []
+      selector:
+        entity:
+          domain: input_boolean
+
+mode: restart
+
+variables:
+  forcee: !input marche_forcee
+
+triggers:
+  - trigger: state
+    entity_id: !input heures_creuses
+    to: ["on", "off"]
+  - trigger: state
+    entity_id: !input marche_forcee
+  - trigger: homeassistant
+    event: start
+
+actions:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ forcee is string and is_state(forcee, 'on') }}"
+        sequence:
+          - action: homeassistant.turn_on
+            target:
+              entity_id: !input chauffe_eau
+      - conditions:
+          - condition: state
+            entity_id: !input heures_creuses
+            state: "on"
+        sequence:
+          - action: homeassistant.turn_on
+            target:
+              entity_id: !input chauffe_eau
+      - conditions:
+          - condition: state
+            entity_id: !input heures_creuses
+            state: "off"
+        sequence:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: !input chauffe_eau

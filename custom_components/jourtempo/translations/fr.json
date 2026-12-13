@@ -3,11 +3,47 @@
     "step": {
       "user": {
         "title": "Jour Tempo",
-        "description": "Couleur Tempo et jour EJP d'aujourd'hui et de demain, depuis l'API gratuite de jourtempo.fr. Aucune clé ni compte : validez pour ajouter les capteurs."
+        "description": "Aucune clé ni compte. Choisissez votre contrat pour avoir aussi le prix du kWh en direct, ou laissez « Couleurs seulement ».",
+        "data": {
+          "contrat": "Votre contrat d'électricité",
+          "puissance": "Puissance du compteur"
+        },
+        "data_description": {
+          "puissance": "Écrite sur votre facture. Sert au prix et à l'abonnement."
+        }
+      },
+      "hc": {
+        "title": "Vos heures creuses",
+        "description": "Elles sont sur votre facture ou sur votre compteur Linky.",
+        "data": {
+          "heures_creuses": "Heures creuses",
+          "heures_creuses_ete": "Heures creuses d'avril à octobre",
+          "prix_hp": "Prix en heures pleines",
+          "prix_hc": "Prix en heures creuses"
+        },
+        "data_description": {
+          "heures_creuses": "Exemples : 22:30-6:30, ou 1h-7h et 12h30-14h30.",
+          "heures_creuses_ete": "À remplir seulement si votre contrat change d'horaires l'été.",
+          "prix_hp": "TTC, en euros. Laissez vide si vous êtes au Tarif Bleu d'EDF : le prix se met à jour seul.",
+          "prix_hc": "TTC, en euros. Laissez vide si vous êtes au Tarif Bleu d'EDF : le prix se met à jour seul."
+        }
+      },
+      "base": {
+        "title": "Prix du kWh",
+        "description": "Au Tarif Bleu d'EDF, validez sans rien remplir.",
+        "data": {
+          "prix_base": "Prix du kWh"
+        },
+        "data_description": {
+          "prix_base": "TTC, en euros. Laissez vide si vous êtes au Tarif Bleu d'EDF : le prix se met à jour seul."
+        }
       }
     },
     "error": {
-      "cannot_connect": "Impossible de joindre jourtempo.fr. Vérifiez la connexion internet de Home Assistant puis réessayez."
+      "cannot_connect": "Impossible de joindre jourtempo.fr. Vérifiez la connexion internet de Home Assistant puis réessayez.",
+      "plages_invalides": "Horaires non compris. Exemple : 22:30-6:30, ou 1h-7h et 12h30-14h30.",
+      "plages_vides": "Indiquez vos heures creuses.",
+      "deux_prix": "Remplissez les deux prix, ou aucun."
     },
     "abort": {
       "already_configured": "Jour Tempo est déjà configuré.",
@@ -18,27 +54,170 @@
     "sensor": {
       "couleur_aujourdhui": {
         "name": "Couleur Tempo aujourd'hui",
-        "state": { "bleu": "Bleu", "blanc": "Blanc", "rouge": "Rouge" }
+        "state": {
+          "bleu": "Bleu",
+          "blanc": "Blanc",
+          "rouge": "Rouge"
+        }
       },
       "couleur_demain": {
         "name": "Couleur Tempo demain",
-        "state": { "bleu": "Bleu", "blanc": "Blanc", "rouge": "Rouge" }
+        "state": {
+          "bleu": "Bleu",
+          "blanc": "Blanc",
+          "rouge": "Rouge"
+        }
       },
-      "jours_restants_bleu": { "name": "Jours bleus restants" },
-      "jours_restants_blanc": { "name": "Jours blancs restants" },
-      "jours_restants_rouge": { "name": "Jours rouges restants" },
+      "jours_restants_bleu": {
+        "name": "Jours bleus restants"
+      },
+      "jours_restants_blanc": {
+        "name": "Jours blancs restants"
+      },
+      "jours_restants_rouge": {
+        "name": "Jours rouges restants"
+      },
       "ejp_aujourdhui": {
         "name": "EJP aujourd'hui",
-        "state": { "ejp": "Jour EJP", "normal": "Jour normal", "non_verifie": "Pas encore publié", "hors_saison": "Hors saison" }
+        "state": {
+          "ejp": "Jour EJP",
+          "normal": "Jour normal",
+          "non_verifie": "Pas encore publié",
+          "hors_saison": "Hors saison"
+        }
       },
       "ejp_demain": {
         "name": "EJP demain",
-        "state": { "ejp": "Jour EJP", "normal": "Jour normal", "non_verifie": "Pas encore publié", "hors_saison": "Hors saison" }
+        "state": {
+          "ejp": "Jour EJP",
+          "normal": "Jour normal",
+          "non_verifie": "Pas encore publié",
+          "hors_saison": "Hors saison"
+        }
       },
-      "ejp_jours_restants": { "name": "Jours EJP restants" }
+      "ejp_jours_restants": {
+        "name": "Jours EJP restants"
+      },
+      "prix_kwh": {
+        "name": "Prix du kWh"
+      },
+      "abonnement": {
+        "name": "Abonnement mensuel"
+      },
+      "periode": {
+        "name": "Période tarifaire",
+        "state": {
+          "base": "Base",
+          "hp": "Heures pleines",
+          "hc": "Heures creuses",
+          "bleu_hp": "Bleu, heures pleines",
+          "bleu_hc": "Bleu, heures creuses",
+          "blanc_hp": "Blanc, heures pleines",
+          "blanc_hc": "Blanc, heures creuses",
+          "rouge_hp": "Rouge, heures pleines",
+          "rouge_hc": "Rouge, heures creuses",
+          "ejp_normal": "Heures normales",
+          "ejp_pointe": "Pointe EJP"
+        }
+      },
+      "prochain_changement": {
+        "name": "Prochain changement de prix"
+      },
+      "color_today": {
+        "name": "Couleur Tempo aujourd'hui (anglais)",
+        "state": {
+          "blue": "Bleu",
+          "white": "Blanc",
+          "red": "Rouge"
+        }
+      },
+      "color_tomorrow": {
+        "name": "Couleur Tempo demain (anglais)",
+        "state": {
+          "blue": "Bleu",
+          "white": "Blanc",
+          "red": "Rouge"
+        }
+      }
     },
     "binary_sensor": {
-      "demain_rouge": { "name": "Demain rouge" }
+      "demain_rouge": {
+        "name": "Demain rouge"
+      },
+      "apres_demain_rouge": {
+        "name": "Après-demain rouge"
+      },
+      "heures_creuses": {
+        "name": "Heures creuses"
+      },
+      "prix_fort": {
+        "name": "Heures au prix fort"
+      }
+    },
+    "calendar": {
+      "tempo": {
+        "name": "Jours Tempo"
+      },
+      "ejp": {
+        "name": "Jours EJP"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Jour Tempo",
+        "description": "Aucune clé ni compte. Choisissez votre contrat pour avoir aussi le prix du kWh en direct, ou laissez « Couleurs seulement ».",
+        "data": {
+          "contrat": "Votre contrat d'électricité",
+          "puissance": "Puissance du compteur"
+        },
+        "data_description": {
+          "puissance": "Écrite sur votre facture. Sert au prix et à l'abonnement."
+        }
+      },
+      "hc": {
+        "title": "Vos heures creuses",
+        "description": "Elles sont sur votre facture ou sur votre compteur Linky.",
+        "data": {
+          "heures_creuses": "Heures creuses",
+          "heures_creuses_ete": "Heures creuses d'avril à octobre",
+          "prix_hp": "Prix en heures pleines",
+          "prix_hc": "Prix en heures creuses"
+        },
+        "data_description": {
+          "heures_creuses": "Exemples : 22:30-6:30, ou 1h-7h et 12h30-14h30.",
+          "heures_creuses_ete": "À remplir seulement si votre contrat change d'horaires l'été.",
+          "prix_hp": "TTC, en euros. Laissez vide si vous êtes au Tarif Bleu d'EDF : le prix se met à jour seul.",
+          "prix_hc": "TTC, en euros. Laissez vide si vous êtes au Tarif Bleu d'EDF : le prix se met à jour seul."
+        }
+      },
+      "base": {
+        "title": "Prix du kWh",
+        "description": "Au Tarif Bleu d'EDF, validez sans rien remplir.",
+        "data": {
+          "prix_base": "Prix du kWh"
+        },
+        "data_description": {
+          "prix_base": "TTC, en euros. Laissez vide si vous êtes au Tarif Bleu d'EDF : le prix se met à jour seul."
+        }
+      }
+    },
+    "error": {
+      "plages_invalides": "Horaires non compris. Exemple : 22:30-6:30, ou 1h-7h et 12h30-14h30.",
+      "plages_vides": "Indiquez vos heures creuses.",
+      "deux_prix": "Remplissez les deux prix, ou aucun."
+    }
+  },
+  "selector": {
+    "contrat": {
+      "options": {
+        "aucun": "Couleurs seulement",
+        "tempo": "Tempo",
+        "hc": "Heures pleines / heures creuses",
+        "base": "Base (prix unique)",
+        "ejp": "EJP"
+      }
     }
   }
 }

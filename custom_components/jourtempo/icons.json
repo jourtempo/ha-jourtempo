@@ -1,17 +1,86 @@
 {
   "entity": {
     "sensor": {
-      "couleur_aujourdhui": { "default": "mdi:calendar-today" },
-      "couleur_demain": { "default": "mdi:calendar-arrow-right" },
-      "jours_restants_bleu": { "default": "mdi:calendar-blank" },
-      "jours_restants_blanc": { "default": "mdi:calendar-blank-outline" },
-      "jours_restants_rouge": { "default": "mdi:calendar-alert" },
-      "ejp_aujourdhui": { "default": "mdi:flash-alert" },
-      "ejp_demain": { "default": "mdi:flash-alert-outline" },
-      "ejp_jours_restants": { "default": "mdi:counter" }
+      "couleur_aujourdhui": {
+        "default": "mdi:calendar-today"
+      },
+      "couleur_demain": {
+        "default": "mdi:calendar-arrow-right"
+      },
+      "jours_restants_bleu": {
+        "default": "mdi:calendar-blank"
+      },
+      "jours_restants_blanc": {
+        "default": "mdi:calendar-blank-outline"
+      },
+      "jours_restants_rouge": {
+        "default": "mdi:calendar-alert"
+      },
+      "ejp_aujourdhui": {
+        "default": "mdi:flash-alert"
+      },
+      "ejp_demain": {
+        "default": "mdi:flash-alert-outline"
+      },
+      "ejp_jours_restants": {
+        "default": "mdi:counter"
+      },
+      "prix_kwh": {
+        "default": "mdi:currency-eur"
+      },
+      "abonnement": {
+        "default": "mdi:file-document-outline"
+      },
+      "periode": {
+        "default": "mdi:clock-outline",
+        "state": {
+          "rouge_hp": "mdi:clock-alert",
+          "ejp_pointe": "mdi:clock-alert"
+        }
+      },
+      "prochain_changement": {
+        "default": "mdi:clock-end"
+      },
+      "color_today": {
+        "default": "mdi:calendar-today"
+      },
+      "color_tomorrow": {
+        "default": "mdi:calendar-arrow-right"
+      }
     },
     "binary_sensor": {
-      "demain_rouge": { "default": "mdi:alert", "state": { "off": "mdi:check-circle-outline" } }
+      "demain_rouge": {
+        "default": "mdi:alert",
+        "state": {
+          "off": "mdi:check-circle-outline"
+        }
+      },
+      "apres_demain_rouge": {
+        "default": "mdi:alert-outline",
+        "state": {
+          "off": "mdi:check-circle-outline"
+        }
+      },
+      "heures_creuses": {
+        "default": "mdi:weather-night",
+        "state": {
+          "off": "mdi:weather-sunny"
+        }
+      },
+      "prix_fort": {
+        "default": "mdi:cash-remove",
+        "state": {
+          "off": "mdi:cash-check"
+        }
+      }
+    },
+    "calendar": {
+      "tempo": {
+        "default": "mdi:calendar-star"
+      },
+      "ejp": {
+        "default": "mdi:calendar-alert"
+      }
     }
   }
 }

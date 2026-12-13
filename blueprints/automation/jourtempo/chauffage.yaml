@@ -1,0 +1,92 @@
+blueprint:
+  name: Jour Tempo – baisser le chauffage au prix fort, préchauffer avant
+  description: >
+    Baisse la consigne pendant les heures au prix fort (jour rouge de 6 h à 22 h, jour EJP de 7 h à 1 h) et la remonte
+    après. En option, chauffe un peu plus juste avant, quand le kWh est encore bon marché.
+
+    La consigne basse est la vôtre : la maison n'est jamais laissée sans chauffage. Demande l'intégration Jour Tempo 1.1
+    avec un contrat Tempo ou EJP.
+  domain: automation
+  source_url: https://github.com/jourtempo/ha-jourtempo/blob/main/blueprints/automation/jourtempo/chauffage.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    thermostats:
+      name: Thermostats
+      selector:
+        entity:
+          domain: climate
+          multiple: true
+    consigne_normale:
+      name: Consigne normale
+      default: 19
+      selector:
+        number: {min: 15, max: 24, step: 0.5, unit_of_measurement: °C, mode: box}
+    consigne_basse:
+      name: Consigne au prix fort
+      default: 17
+      selector:
+        number: {min: 14, max: 22, step: 0.5, unit_of_measurement: °C, mode: box}
+    consigne_avant:
+      name: Consigne de préchauffage
+      description: Appliquée avant le prix fort. Mettez la consigne normale pour ne pas préchauffer.
+      default: 20
+      selector:
+        number: {min: 15, max: 24, step: 0.5, unit_of_measurement: °C, mode: box}
+    avance:
+      name: Durée du préchauffage
+      default: 2
+      selector:
+        number: {min: 0, max: 6, step: 1, unit_of_measurement: h, mode: slider}
+    prix_fort:
+      name: Heures au prix fort
+      description: Capteur « Heures au prix fort » de Jour Tempo.
+      default: binary_sensor.jourtempo_prix_fort
+      selector:
+        entity:
+          domain: binary_sensor
+    prix:
+      name: Prix du kWh
+      description: Capteur « Prix du kWh » de Jour Tempo.
+      default: sensor.jourtempo_prix_kwh
+      selector:
+        entity:
+          domain: sensor
+
+mode: restart
+
+variables:
+  basse: !input consigne_basse
+  normale: !input consigne_normale
+  avant: !input consigne_avant
+
+trigger_variables:
+  capteur: !input prix
+  heures: !input avance
+
+triggers:
+  - trigger: state
+    entity_id: !input prix_fort
+    to: "on"
+    id: fort
+  - trigger: state
+    entity_id: !input prix_fort
+    from: "on"
+    to: "off"
+    id: fin
+  - trigger: template
+    value_template: >
+      {% set quand = state_attr(capteur, 'prochain_changement') %}
+      {% set suivant = state_attr(capteur, 'prochain_prix') %}
+      {{ heures | int > 0 and quand is not none and is_number(suivant) and is_number(states(capteur))
+         and suivant > 2 * states(capteur) | float
+         and as_timestamp(quand) - as_timestamp(now()) <= heures | int * 3600 }}
+    id: avant
+
+actions:
+  - action: climate.set_temperature
+    target:
+      entity_id: !input thermostats
+    data:
+      temperature: >
+        {% if trigger.id == 'fort' %}{{ basse }}{% elif trigger.id == 'avant' %}{{ avant }}{% else %}{{ normale }}{% endif %}

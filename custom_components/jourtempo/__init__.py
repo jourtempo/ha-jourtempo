@@ -1,4 +1,4 @@
-"""Jour Tempo : couleur Tempo et jour EJP depuis l'API gratuite de jourtempo.fr."""
+"""Jour Tempo : couleur Tempo, jours EJP et prix du kWh depuis l'API gratuite de jourtempo.fr."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from homeassistant.util import dt as dt_util
 from .const import FUSEAU
 from .coordinator import JourTempoConfigEntry, JourTempoCoordinator
 
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
+PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.CALENDAR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: JourTempoConfigEntry) -> bool:
@@ -22,12 +22,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: JourTempoConfigEntry) ->
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     @callback
-    def _heure_pile(_quand) -> None:
-        """Les capteurs basculent à 6 h (Tempo) et à 1 h (EJP) pile, sans attendre la lecture suivante."""
-        coordinator.async_update_listeners()
+    def _chaque_minute(_quand) -> None:
+        """Les capteurs basculent à l'heure pile, sans attendre la lecture suivante de l'API."""
+        if coordinator.a_bascule():
+            coordinator.async_update_listeners()
 
-    entry.async_on_unload(async_track_time_change(hass, _heure_pile, minute=0, second=0))
+    entry.async_on_unload(async_track_time_change(hass, _chaque_minute, second=0))
+    entry.async_on_unload(entry.add_update_listener(_options_changees))
     return True
+
+
+async def _options_changees(hass: HomeAssistant, entry: JourTempoConfigEntry) -> None:
+    """Contrat modifié : on recrée les capteurs."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: JourTempoConfigEntry) -> bool:

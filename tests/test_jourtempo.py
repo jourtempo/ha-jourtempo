@@ -3,19 +3,29 @@
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
-from freezegun.api import FrozenDateTimeFactory
 import pytest
-
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.jourtempo.const import DOMAIN, URL_EJP, URL_TEMPO, USER_AGENT
+from custom_components.jourtempo.const import (
+    DOMAIN,
+    URL_EJP,
+    URL_PP,
+    URL_TARIFS,
+    URL_TEMPO,
+    USER_AGENT,
+)
 from custom_components.jourtempo.coordinator import jour_facture
+from custom_components.jourtempo.diagnostics import async_get_config_entry_diagnostics
 
 TEMPO = {
     "api": "v1",
@@ -41,14 +51,29 @@ EJP = {
 MAINTENANT = "2026-12-03T14:00:00+01:00"
 
 
-def _api(aioclient_mock: AiohttpClientMocker, tempo=TEMPO, ejp=EJP) -> None:
+PP = {"api": "v1", "perime_apres": "2026-12-04T12:00:00+01:00", "calendrier": {}}
+TARIFS = {
+    "api": "v1", "applicable_le": "2026-08-01", "a_verifier": False,
+    "options": {
+        "base": {"abonnement": {"6": 15.86}, "kwh": {"6": 0.2001}},
+        "hc": {"abonnement": {"6": 15.86}, "kwh": {"hp": 0.2142, "hc": 0.1589}},
+        "tempo": {"abonnement": {"9": 19.7}, "kwh": {
+            "bleu": {"hc": 0.1356, "hp": 0.1654}, "blanc": {"hc": 0.1536, "hp": 0.1921}, "rouge": {"hc": 0.1615, "hp": 0.7295}}},
+        "ejp": {"abonnement": {"9": 19.52}, "kwh": {"normal": 0.1789, "pointe": 0.4324}},
+    },
+}
+
+
+def _api(aioclient_mock: AiohttpClientMocker, tempo=TEMPO, ejp=EJP, pp=PP, tarifs=TARIFS) -> None:
     aioclient_mock.clear_requests()
     aioclient_mock.get(URL_TEMPO, json=tempo)
     aioclient_mock.get(URL_EJP, json=ejp)
+    aioclient_mock.get(URL_PP, json=pp)
+    aioclient_mock.get(URL_TARIFS, json=tarifs)
 
 
-async def _installer(hass: HomeAssistant) -> MockConfigEntry:
-    entry = MockConfigEntry(domain=DOMAIN, title="Jour Tempo", data={}, unique_id=DOMAIN)
+async def _installer(hass: HomeAssistant, **options) -> MockConfigEntry:
+    entry = MockConfigEntry(domain=DOMAIN, title="Jour Tempo", data={}, options=options, unique_id=DOMAIN)
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -60,9 +85,12 @@ async def test_config_flow(hass: HomeAssistant, aioclient_mock: AiohttpClientMoc
     _api(aioclient_mock)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     assert result["type"] is FlowResultType.FORM
+    # Valider sans rien toucher : les couleurs seulement, comme avant la 1.1.
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Jour Tempo"
+    assert result["options"] == {"contrat": "aucun", "puissance": 6}
+    assert hass.states.get("sensor.jourtempo_prix_kwh") is None
     await hass.async_block_till_done()
     # Une seule instance possible.
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
@@ -121,8 +149,8 @@ async def test_perime_puis_panne(
 
     # Panne de l'API : la dernière valeur reste tant qu'elle n'est pas périmée.
     aioclient_mock.clear_requests()
-    aioclient_mock.get(URL_TEMPO, status=500)
-    aioclient_mock.get(URL_EJP, status=500)
+    for url in (URL_TEMPO, URL_EJP, URL_PP, URL_TARIFS):
+        aioclient_mock.get(url, status=500)
     freezer.tick(timedelta(minutes=16))
     async_fire_time_changed(hass, dt_util.utcnow())
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -209,8 +237,8 @@ async def test_tempo_bascule_a_6_h(
     # 6 h pile : bascule sans attendre la lecture suivante de l'API.
     lectures = len(aioclient_mock.mock_calls)
     aioclient_mock.clear_requests()
-    aioclient_mock.get(URL_TEMPO, status=500)
-    aioclient_mock.get(URL_EJP, status=500)
+    for url in (URL_TEMPO, URL_EJP, URL_PP, URL_TARIFS):
+        aioclient_mock.get(url, status=500)
     assert lectures
     await _avancer(hass, freezer, "2026-12-07T06:00:00+01:00")
     assert _etat(hass, "sensor.jourtempo_couleur_aujourdhui") == "rouge"
@@ -273,3 +301,215 @@ async def test_ejp_jusqu_a_1_h(
 def test_jour_facture(freezer: FrozenDateTimeFactory, quand: str, jour: str) -> None:
     freezer.move_to(quand)
     assert jour_facture("tempo", ZoneInfo("Europe/Paris")).isoformat() == jour
+
+
+# --- Version 1.1 : contrat, prix, jours rouges annoncés plus tôt, calendriers ---
+
+
+async def _configurer(hass: HomeAssistant, *etapes: dict) -> dict:
+    flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    for saisie in etapes:
+        flow = await hass.config_entries.flow.async_configure(flow["flow_id"], saisie)
+    await hass.async_block_till_done()
+    return flow
+
+
+@pytest.mark.freeze_time("2026-12-07T05:58:00+01:00")
+async def test_prix_tempo(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory
+) -> None:
+    """Le prix change à la minute : bleu creux la nuit, rouge plein à 6 h, rouge creux à 22 h."""
+    _api(aioclient_mock, tempo=NUIT_TEMPO)
+    assert (await _configurer(hass, {"contrat": "tempo", "puissance": "9"}))["type"] is FlowResultType.CREATE_ENTRY
+    prix = hass.states.get("sensor.jourtempo_prix_kwh")
+    assert prix.state == "0.1356"
+    assert prix.attributes["unit_of_measurement"] == "EUR/kWh"  # exigé par le tableau de bord Énergie
+    assert prix.attributes["periode"] == "bleu_hc"
+    assert prix.attributes["prochain_prix"] == 0.7295
+    assert prix.attributes["grille_du"] == "2026-08-01"
+    assert _etat(hass, "sensor.jourtempo_abonnement") == "19.7"
+    assert _etat(hass, "sensor.jourtempo_periode") == "bleu_hc"
+    assert _etat(hass, "binary_sensor.jourtempo_heures_creuses") == "on"
+    assert _etat(hass, "binary_sensor.jourtempo_prix_fort") == "off"
+    assert _etat(hass, "sensor.jourtempo_prochain_changement") == "2026-12-07T05:00:00+00:00"
+
+    await _avancer(hass, freezer, "2026-12-07T06:00:00+01:00")
+    assert _etat(hass, "sensor.jourtempo_prix_kwh") == "0.7295"
+    assert _etat(hass, "sensor.jourtempo_periode") == "rouge_hp"
+    assert _etat(hass, "binary_sensor.jourtempo_heures_creuses") == "off"
+    assert _etat(hass, "binary_sensor.jourtempo_prix_fort") == "on"
+    assert _etat(hass, "sensor.jourtempo_prochain_changement") == "2026-12-07T21:00:00+00:00"
+
+    await _avancer(hass, freezer, "2026-12-07T22:00:00+01:00")
+    assert _etat(hass, "sensor.jourtempo_prix_kwh") == "0.1615"
+    assert _etat(hass, "binary_sensor.jourtempo_prix_fort") == "off"
+
+
+@pytest.mark.freeze_time("2026-12-09T00:30:00+01:00")
+async def test_prix_ejp(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory) -> None:
+    _api(aioclient_mock, ejp=NUIT_EJP)
+    await _installer(hass, contrat="ejp", puissance=9)
+    assert _etat(hass, "sensor.jourtempo_prix_kwh") == "0.4324"
+    assert _etat(hass, "binary_sensor.jourtempo_prix_fort") == "on"
+    await _avancer(hass, freezer, "2026-12-09T01:00:00+01:00")
+    assert _etat(hass, "sensor.jourtempo_prix_kwh") == "0.1789"
+    assert hass.states.get("binary_sensor.jourtempo_heures_creuses") is None
+
+
+@pytest.mark.freeze_time("2026-12-03T22:29:00+01:00")
+async def test_heures_creuses(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory
+) -> None:
+    _api(aioclient_mock)
+    flow = await _configurer(hass, {"contrat": "hc", "puissance": "6"})
+    assert flow["step_id"] == "hc"
+    flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"heures_creuses": "la nuit"})
+    assert flow["errors"] == {"heures_creuses": "plages_invalides"}
+    flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"heures_creuses": "22h30-6h30", "prix_hp": 0.2})
+    assert flow["errors"] == {"base": "deux_prix"}
+    flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"heures_creuses": "22h30-6h30"})
+    assert flow["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert _etat(hass, "sensor.jourtempo_prix_kwh") == "0.2142"
+    await _avancer(hass, freezer, "2026-12-03T22:30:00+01:00")
+    assert _etat(hass, "sensor.jourtempo_prix_kwh") == "0.1589"
+    assert _etat(hass, "binary_sensor.jourtempo_heures_creuses") == "on"
+
+
+@pytest.mark.freeze_time(MAINTENANT)
+async def test_changer_de_contrat(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """Une installation 1.0 garde tout, puis gagne le prix ; revenir en arrière retire les capteurs de prix."""
+    _api(aioclient_mock)
+    entry = await _installer(hass)
+    assert hass.states.get("sensor.jourtempo_prix_kwh") is None
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"contrat": "base", "puissance": "6"})
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"prix_base": 0.1944})
+    assert flow["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert _etat(hass, "sensor.jourtempo_prix_kwh") == "0.1944"
+    assert hass.states.get("sensor.jourtempo_prix_kwh").attributes["source"] == "prix saisi"
+    assert _etat(hass, "sensor.jourtempo_abonnement") == "unknown"
+    assert _etat(hass, "sensor.jourtempo_couleur_demain") == "rouge"
+
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(flow["flow_id"], {"contrat": "aucun", "puissance": "6"})
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.jourtempo_prix_kwh") is None
+    assert _etat(hass, "sensor.jourtempo_couleur_demain") == "rouge"
+
+
+@pytest.mark.freeze_time("2026-12-06T13:00:00+01:00")
+async def test_rouge_deux_jours_avant(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """Cas réel : le 8 décembre a été signalé par RTE dès le 6 à midi, la couleur officielle n'est venue que le 7."""
+    tempo = {**NUIT_TEMPO, "perime_apres": "2026-12-07T12:00:00+01:00",
+             "aujourdhui": {"date": "2026-12-06", "code": "bleu", "libelle": "Bleu"},
+             "demain": {"date": "2026-12-07", "code": "rouge", "libelle": "Rouge"}}
+    pp = {**PP, "perime_apres": "2026-12-07T12:00:00+01:00",
+          "calendrier": {"2026-12-07": "pp", "2026-12-08": "pp", "2026-12-09": "attente"}}
+    _api(aioclient_mock, tempo=tempo, pp=pp)
+    await _installer(hass)
+    demain, apres = (hass.states.get(f"binary_sensor.jourtempo_{x}_rouge") for x in ("demain", "apres_demain"))
+    assert (demain.state, demain.attributes["source"]) == ("on", "couleur officielle")
+    assert (apres.state, apres.attributes["source"]) == ("on", "signal PP de RTE")
+    assert apres.attributes["date"] == "2026-12-08"
+
+
+@pytest.mark.freeze_time("2026-12-07T09:45:00+01:00")
+async def test_pas_rouge_avant_la_couleur(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """« Non PP » : demain n'est pas rouge, même si la couleur (blanc ou bleu) n'est pas encore connue."""
+    pp = {**PP, "perime_apres": "2026-12-08T12:00:00+01:00", "calendrier": {"2026-12-08": "non-pp", "2026-12-09": "attente"}}
+    _api(aioclient_mock, tempo=NUIT_TEMPO, pp=pp)
+    await _installer(hass)
+    assert _etat(hass, "sensor.jourtempo_couleur_demain") == "unknown"
+    assert _etat(hass, "binary_sensor.jourtempo_demain_rouge") == "off"
+    assert _etat(hass, "binary_sensor.jourtempo_apres_demain_rouge") == "unknown"
+
+
+@pytest.mark.freeze_time("2026-12-07T12:30:00+01:00")
+async def test_calendriers(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    pp = {**PP, "perime_apres": "2026-12-08T12:00:00+01:00", "calendrier": {"2026-12-07": "pp", "2026-12-08": "pp"}}
+    _api(aioclient_mock, tempo=NUIT_TEMPO, ejp=NUIT_EJP, pp=pp)
+    await _installer(hass)
+    assert _etat(hass, "calendar.jourtempo_tempo") == "on"
+    reponse = await hass.services.async_call(
+        "calendar", "get_events",
+        {"entity_id": ["calendar.jourtempo_tempo", "calendar.jourtempo_ejp"],
+         "start_date_time": "2026-12-01T00:00:00+01:00", "end_date_time": "2026-12-31T00:00:00+01:00"},
+        blocking=True, return_response=True,
+    )
+    tempo, ejp = (reponse[f"calendar.jourtempo_{x}"]["events"] for x in ("tempo", "ejp"))
+    assert [(e["start"], e["end"], e["summary"]) for e in tempo] == [
+        ("2026-12-07T06:00:00+01:00", "2026-12-08T06:00:00+01:00", "Jour rouge Tempo"),
+        ("2026-12-08T06:00:00+01:00", "2026-12-09T06:00:00+01:00", "Jour rouge Tempo (signal RTE)"),
+    ]
+    assert [(e["start"], e["end"]) for e in ejp] == [("2026-12-08T07:00:00+01:00", "2026-12-09T01:00:00+01:00")]
+
+
+@pytest.mark.freeze_time(MAINTENANT)
+async def test_grille_absente(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """Grille ou signaux PP injoignables : les couleurs marchent, le prix est inconnu, rien ne plante."""
+    _api(aioclient_mock)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(URL_TEMPO, json=TEMPO)
+    aioclient_mock.get(URL_EJP, json=EJP)
+    aioclient_mock.get(URL_PP, status=500)
+    aioclient_mock.get(URL_TARIFS, status=404)
+    await _installer(hass, contrat="tempo", puissance=9)
+    assert _etat(hass, "sensor.jourtempo_couleur_aujourdhui") == "blanc"
+    assert _etat(hass, "sensor.jourtempo_prix_kwh") == "unknown"
+    assert _etat(hass, "sensor.jourtempo_periode") == "blanc_hp"
+    assert _etat(hass, "binary_sensor.jourtempo_apres_demain_rouge") == "unknown"
+
+
+@pytest.mark.freeze_time(MAINTENANT)
+async def test_grille_lue_toutes_les_6_heures(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory
+) -> None:
+    _api(aioclient_mock)
+    await _installer(hass, contrat="tempo", puissance=9)
+    for _ in range(4):
+        freezer.tick(timedelta(minutes=16))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done(wait_background_tasks=True)
+    urls = [str(c[1]) for c in aioclient_mock.mock_calls]
+    assert urls.count(URL_TEMPO) >= 4
+    assert urls.count(URL_TARIFS) == 1
+
+
+@pytest.mark.freeze_time(MAINTENANT)
+async def test_diagnostic(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    _api(aioclient_mock)
+    entry = await _installer(hass, contrat="tempo", puissance=9)
+    d = await async_get_config_entry_diagnostics(hass, entry)
+    assert d["periode"] == "blanc_hp"
+    assert d["api"]["tempo"]["demain"]["code"] == "rouge"
+
+
+@pytest.mark.freeze_time(MAINTENANT)
+@pytest.mark.parametrize(("contrat", "visible", "masque"), [
+    ("tempo", "sensor.jourtempo_couleur_demain", "sensor.jourtempo_ejp_demain"),
+    ("ejp", "sensor.jourtempo_ejp_demain", "sensor.jourtempo_couleur_demain"),
+])
+async def test_capteurs_utiles_au_contrat(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, contrat, visible, masque) -> None:
+    """Nouvelle installation : les capteurs de l'autre option existent, désactivés."""
+    _api(aioclient_mock)
+    await _installer(hass, contrat=contrat, puissance=9)
+    assert hass.states.get(visible) is not None
+    assert hass.states.get(masque) is None
+    assert er.async_get(hass).async_get(masque).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+
+@pytest.mark.freeze_time("2026-12-07T03:00:00+01:00")
+async def test_couleurs_en_anglais(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """Masquées au départ ; une fois activées, elles suivent le jour de la facture comme les autres."""
+    _api(aioclient_mock, tempo=NUIT_TEMPO)
+    entry = await _installer(hass)
+    registre = er.async_get(hass)
+    for cle in ("today", "tomorrow"):
+        assert hass.states.get(f"sensor.jourtempo_color_{cle}") is None
+        registre.async_update_entity(f"sensor.jourtempo_color_{cle}", disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _etat(hass, "sensor.jourtempo_color_today") == "blue"
+    assert _etat(hass, "sensor.jourtempo_color_tomorrow") == "red"

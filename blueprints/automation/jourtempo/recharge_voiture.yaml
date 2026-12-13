@@ -1,0 +1,76 @@
+blueprint:
+  name: Jour Tempo – recharger la voiture sous un prix maximum
+  description: >
+    Démarre la recharge quand le kWh passe sous votre prix maximum, et l'arrête quand il repasse au-dessus. Marche avec
+    tous les contrats : Tempo, EJP, heures creuses. Si le prix n'est pas connu, rien ne change.
+
+    Demande l'intégration Jour Tempo 1.1 avec un contrat configuré.
+  domain: automation
+  source_url: https://github.com/jourtempo/ha-jourtempo/blob/main/blueprints/automation/jourtempo/recharge_voiture.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    recharge:
+      name: Commande de la recharge
+      description: Interrupteur de la borne, de la prise renforcée ou de la voiture.
+      selector:
+        entity:
+          domain: [switch, input_boolean]
+    prix_max:
+      name: Prix maximum du kWh
+      description: "Exemple : 0,16 € autorise toutes les heures creuses Tempo, sauf celles d'un jour rouge."
+      default: 0.16
+      selector:
+        number:
+          min: 0.05
+          max: 1
+          step: 0.001
+          unit_of_measurement: €/kWh
+          mode: box
+    prix:
+      name: Prix du kWh
+      description: Capteur « Prix du kWh » de Jour Tempo.
+      default: sensor.jourtempo_prix_kwh
+      selector:
+        entity:
+          domain: sensor
+    branchee:
+      name: Voiture branchée (facultatif)
+      description: La recharge ne démarre que si ce capteur est allumé.
+      default: []
+      selector:
+        entity:
+          domain: binary_sensor
+
+mode: restart
+
+variables:
+  capteur_prix: !input prix
+  maximum: !input prix_max
+  prise: !input branchee
+
+triggers:
+  - trigger: state
+    entity_id: !input prix
+  - trigger: state
+    entity_id: !input branchee
+  - trigger: homeassistant
+    event: start
+
+conditions:
+  - condition: template
+    value_template: "{{ is_number(states(capteur_prix)) }}"
+
+actions:
+  - if:
+      - condition: template
+        value_template: >
+          {{ states(capteur_prix) | float <= maximum | float and (prise is not string or is_state(prise, 'on')) }}
+    then:
+      - action: homeassistant.turn_on
+        target:
+          entity_id: !input recharge
+    else:
+      - action: homeassistant.turn_off
+        target:
+          entity_id: !input recharge

@@ -1,22 +1,42 @@
-"""Lecture de l'API Jour Tempo (tempo.json et ejp.json)."""
+"""Lecture de l'API Jour Tempo (tempo.json, ejp.json, pp.json, tarifs.json)."""
 
 from __future__ import annotations
 
 import asyncio
+import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
-import logging
 from typing import Any
 
 import aiohttp
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .const import DEBUT_JOUR, DOMAIN, REQUEST_TIMEOUT, SCAN_INTERVAL, URL_EJP, URL_TEMPO, USER_AGENT
+from .const import (
+    CONF_CONTRAT,
+    CONF_PLAGES,
+    CONF_PLAGES_ETE,
+    CONF_PRIX_BASE,
+    CONF_PRIX_HC,
+    CONF_PRIX_HP,
+    CONF_PUISSANCE,
+    COULEURS,
+    DEBUT_JOUR,
+    DOMAIN,
+    REQUEST_TIMEOUT,
+    SCAN_INTERVAL,
+    TARIFS_INTERVAL,
+    URL_EJP,
+    URL_PP,
+    URL_TARIFS,
+    URL_TEMPO,
+    USER_AGENT,
+)
+from .tarif import SANS_CONTRAT, Contrat, lire_plages, periode, prochaine_bascule
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,10 +49,26 @@ class JourTempoErreur(Exception):
 
 @dataclass
 class JourTempoDonnees:
-    """Dernières réponses valides des deux fichiers."""
+    """Dernières réponses valides de l'API."""
 
     tempo: dict[str, Any] | None = None
     ejp: dict[str, Any] | None = None
+    pp: dict[str, Any] | None = None
+    tarifs: dict[str, Any] | None = None
+
+
+def lire_contrat(options: Mapping[str, Any]) -> Contrat:
+    """Contrat choisi dans la configuration."""
+    prix = {"base": CONF_PRIX_BASE, "hp": CONF_PRIX_HP, "hc": CONF_PRIX_HC}
+    option = options.get(CONF_CONTRAT, SANS_CONTRAT)
+    noms = {"base": ("base",), "hc": ("hp", "hc")}.get(option, ())
+    return Contrat(
+        option=option,
+        puissance=int(options.get(CONF_PUISSANCE, 6)),
+        plages=lire_plages(options.get(CONF_PLAGES)) if option == "hc" else (),
+        plages_ete=lire_plages(options.get(CONF_PLAGES_ETE)) if option == "hc" else (),
+        prix={nom: float(options[prix[nom]]) for nom in noms if options.get(prix[nom])},
+    )
 
 
 async def lire_json(session: aiohttp.ClientSession, url: str) -> dict[str, Any]:
@@ -94,7 +130,7 @@ def bloc_du_jour(nom: str, fichier: dict[str, Any], jour: date) -> dict[str, Any
 
 
 class JourTempoCoordinator(DataUpdateCoordinator[JourTempoDonnees]):
-    """Interroge l'API toutes les 15 minutes."""
+    """Interroge l'API toutes les 15 minutes (la grille de prix, toutes les 6 heures)."""
 
     config_entry: JourTempoConfigEntry
 
@@ -107,33 +143,97 @@ class JourTempoCoordinator(DataUpdateCoordinator[JourTempoDonnees]):
             update_interval=SCAN_INTERVAL,
         )
         self._session = async_get_clientsession(hass)
-        self._fuseau = fuseau
+        self.fuseau = fuseau
+        self.contrat = lire_contrat(entry.options)
+        self._tarifs_lus: datetime | None = None
+        self._dernier_etat: tuple | None = None
+
+    # ---------- Ce que disent les fichiers, à une date donnée ----------
 
     def bloc(self, nom: str, jour: str) -> dict[str, Any] | None:
         """Bloc du jour facturé (`aujourdhui`) ou du suivant (`demain`) ; None si la donnée est périmée."""
         fichier: dict[str, Any] | None = getattr(self.data, nom, None)
         if est_perime(fichier):
             return None
-        quand = jour_facture(nom, self._fuseau)
+        quand = jour_facture(nom, self.fuseau)
         if jour == "demain":
             quand += timedelta(days=1)
         return bloc_du_jour(nom, fichier, quand)
 
+    def couleur(self, jour: date) -> str | None:
+        """Couleur Tempo officielle d'une date."""
+        if est_perime(self.data.tempo):
+            return None
+        code = bloc_du_jour("tempo", self.data.tempo, jour).get("code")
+        return code if code in COULEURS else None
+
+    def est_ejp(self, jour: date) -> bool | None:
+        """Vrai si la date est un jour EJP, None si EDF ne l'a pas encore dit."""
+        if est_perime(self.data.ejp):
+            return None
+        return {"ejp": True, "normal": False, "hors-saison": False}.get(
+            bloc_du_jour("ejp", self.data.ejp, jour).get("code")
+        )
+
+    def est_pp(self, jour: date) -> bool | None:
+        """Vrai si RTE a signalé un jour PP : depuis le 1er novembre 2026, c'est un jour rouge, connu jusqu'à deux jours avant."""
+        if est_perime(self.data.pp):
+            return None
+        code = (self.data.pp.get("calendrier") or {}).get(jour.isoformat())
+        return {"pp": True, "non-pp": False, "non-eligible": False, "hors-periode": False}.get(code)
+
+    # ---------- Prix en cours ----------
+
+    def horloge(self) -> datetime:
+        """Heure affichée à Paris, sans fuseau."""
+        return dt_util.now(self.fuseau).replace(tzinfo=None)
+
+    def periode_a(self, quand: datetime) -> str | None:
+        return periode(self.contrat, quand, self.couleur, self.est_ejp)
+
+    def prochaine_bascule(self) -> datetime | None:
+        """Prochain changement de prix, avec son fuseau."""
+        quand = prochaine_bascule(self.contrat, self.horloge(), self.periode_a)
+        return None if quand is None else quand.replace(tzinfo=self.fuseau)
+
+    def a_bascule(self) -> bool:
+        """Vrai une seule fois, à la minute où le jour facturé ou la période de prix change."""
+        etat = (
+            jour_facture("tempo", self.fuseau),
+            jour_facture("ejp", self.fuseau),
+            self.periode_a(self.horloge()),
+            est_perime(self.data.tempo),
+            est_perime(self.data.ejp),
+        )
+        change = etat != self._dernier_etat
+        self._dernier_etat = etat
+        return change
+
+    # ---------- Lecture ----------
+
     async def _async_update_data(self) -> JourTempoDonnees:
         precedent = self.data or JourTempoDonnees()
-        tempo, ejp = await asyncio.gather(
-            lire_json(self._session, URL_TEMPO),
-            lire_json(self._session, URL_EJP),
-            return_exceptions=True,
+        urls = {"tempo": URL_TEMPO, "ejp": URL_EJP, "pp": URL_PP}
+        maintenant = dt_util.utcnow()
+        if self.contrat.actif and (self._tarifs_lus is None or maintenant - self._tarifs_lus >= TARIFS_INTERVAL):
+            urls["tarifs"] = URL_TARIFS
+        reponses = dict(
+            zip(urls, await asyncio.gather(*(lire_json(self._session, u) for u in urls.values()), return_exceptions=True))
         )
-        erreurs = [r for r in (tempo, ejp) if isinstance(r, Exception)]
-        for err in erreurs:
+        for err in (r for r in reponses.values() if isinstance(r, Exception)):
+            if not isinstance(err, JourTempoErreur):
+                raise err
             _LOGGER.debug("Jour Tempo : %s", err)
-        if len(erreurs) == 2 and precedent.tempo is None and precedent.ejp is None:
-            raise UpdateFailed(f"API Jour Tempo injoignable : {erreurs[0]}")
+        echecs = [reponses[n] for n in ("tempo", "ejp") if isinstance(reponses[n], Exception)]
+        if len(echecs) == 2 and precedent.tempo is None and precedent.ejp is None:
+            raise UpdateFailed(f"API Jour Tempo injoignable : {echecs[0]}")
+        if isinstance(reponses.get("tarifs"), dict):
+            self._tarifs_lus = maintenant
         # Un fichier en erreur garde sa dernière valeur ; `perime_apres` passe
         # ensuite les capteurs à « inconnu » si la panne dure.
         return JourTempoDonnees(
-            tempo=precedent.tempo if isinstance(tempo, Exception) else tempo,
-            ejp=precedent.ejp if isinstance(ejp, Exception) else ejp,
+            **{
+                nom: reponses[nom] if isinstance(reponses.get(nom), dict) else getattr(precedent, nom)
+                for nom in ("tempo", "ejp", "pp", "tarifs")
+            }
         )

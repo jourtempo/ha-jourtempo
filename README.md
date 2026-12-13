@@ -1,100 +1,102 @@
 # Jour Tempo pour Home Assistant
 
-Couleur Tempo et jour EJP d'aujourd'hui et de demain dans Home Assistant, **sans compte RTE, sans clé, sans inscription**. L'intégration lit l'API gratuite de [jourtempo.fr](https://jourtempo.fr/api/) toutes les 15 minutes.
-
-- couleur Tempo d'aujourd'hui et de demain (source : RTE) ;
-- jours bleus, blancs et rouges restants dans la saison ;
-- jour EJP d'aujourd'hui et de demain, et jours EJP restants (source : calendrier publié par EDF) ;
-- un capteur binaire « demain rouge », prêt pour vos automatisations ;
-- configuration en un clic depuis l'interface, en français ou en anglais.
-
-## Installation
-
-### Avec le Marketplace (ou HACS)
+**Tempo, EJP, heures creuses ou Base : la couleur, le prix du kWh en direct et les jours chers annoncés à l'avance.** Sans compte RTE, sans clé, sans inscription.
 
 [![Ouvrir dans HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=jourtempo&repository=ha-jourtempo&category=integration)
 
+- **Le prix du kWh en ce moment**, en euros TTC, prêt pour le tableau de bord Énergie. Il change à la minute, et la grille du Tarif Bleu d'EDF se met à jour seule.
+- **Les jours rouges jusqu'à deux jours avant** : RTE peut signaler un jour rouge dès l'avant-veille à midi, avant la couleur officielle.
+- **Le jour de la facture** : Tempo va de 6 h à 6 h, la pointe EJP de 7 h à 1 h. Les capteurs basculent à l'heure pile.
+- **Jamais une valeur devinée** : si la source tombe en panne, les capteurs passent à « inconnu » au lieu de garder une ancienne couleur.
+- **Trois réglages en un clic** : chauffe-eau, voiture, chauffage.
+
+## Installation
+
 1. Depuis Home Assistant 2026.11, ouvrez le **Marketplace** (sur une version plus ancienne : **HACS**), cherchez **Jour Tempo**, cliquez **Télécharger**, puis redémarrez Home Assistant.
-2. **Paramètres**, **Appareils et services**, **Ajouter une intégration**, **Jour Tempo**. Validez : c'est tout.
+2. **Paramètres**, **Appareils et services**, **Ajouter une intégration**, **Jour Tempo**.
+3. Choisissez votre contrat pour avoir le prix, ou gardez « Couleurs seulement ».
 
 [![Ajouter l'intégration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=jourtempo)
 
-> Jour Tempo n'apparaît pas dans la liste ? Rechargez la liste (menu ⋮, **Recharger**) ou ajoutez-le à la main : menu ⋮, **Dépôts personnalisés**, collez `https://github.com/jourtempo/ha-jourtempo`, catégorie **Intégration**.
+Déjà installé ? Rien ne change. Pour ajouter le prix : **Paramètres**, **Appareils et services**, **Jour Tempo**, **Configurer**.
 
-### À la main
+> Jour Tempo n'apparaît pas dans la liste ? Rechargez la liste (menu ⋮, **Recharger**) ou ajoutez `https://github.com/jourtempo/ha-jourtempo` dans **Dépôts personnalisés**, catégorie **Intégration**.
 
-Copiez le dossier `custom_components/jourtempo` dans le dossier `custom_components` de votre configuration Home Assistant, redémarrez, puis ajoutez l'intégration comme ci-dessus.
+## Le coût dans le tableau de bord Énergie
 
-## Entités créées
+**Paramètres**, **Tableaux de bord**, **Énergie**, **Réseau électrique** : modifiez votre consommation, choisissez **Utiliser une entité avec le prix actuel**, puis `sensor.jourtempo_prix_kwh`. Home Assistant calcule ensuite le coût heure par heure.
+
+Offre de marché, en Base ou en heures creuses ? Saisissez les prix de votre facture à la configuration : ils remplacent ceux du Tarif Bleu.
+
+## Réglages en un clic
+
+| Modèle | Ce qu'il fait | |
+| --- | --- | --- |
+| Alerte la veille | prévient votre téléphone dès qu'un jour rouge ou EJP est annoncé | [![Importer](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fjourtempo%2Fha-jourtempo%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fjourtempo%2Fnotify_tomorrow_red.yaml) |
+| Chauffe-eau | chauffe aux heures creuses, jamais au prix fort, avec une marche forcée | [![Importer](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fjourtempo%2Fha-jourtempo%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fjourtempo%2Fchauffe_eau.yaml) |
+| Voiture | recharge quand le kWh passe sous votre prix maximum | [![Importer](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fjourtempo%2Fha-jourtempo%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fjourtempo%2Frecharge_voiture.yaml) |
+| Chauffage | préchauffe un peu avant un jour rouge, baisse la consigne au prix fort | [![Importer](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fjourtempo%2Fha-jourtempo%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fjourtempo%2Fchauffage.yaml) |
+
+## Entités
+
+### Toujours présentes
 
 | Entité | Valeurs |
 | --- | --- |
 | `sensor.jourtempo_couleur_aujourdhui` | `bleu`, `blanc`, `rouge` |
-| `sensor.jourtempo_couleur_demain` | `bleu`, `blanc`, `rouge` ; inconnu avant l'annonce de RTE (vers 10 h 30, dans l'API avant 13 h) |
-| `sensor.jourtempo_jours_restants_bleu` | nombre de jours bleus restants dans la saison |
-| `sensor.jourtempo_jours_restants_blanc` | nombre de jours blancs restants |
-| `sensor.jourtempo_jours_restants_rouge` | nombre de jours rouges restants |
-| `sensor.jourtempo_ejp_aujourdhui` | `ejp`, `normal`, `hors_saison` |
-| `sensor.jourtempo_ejp_demain` | `ejp`, `normal`, `non_verifie` (pas encore publié par EDF), `hors_saison` |
-| `sensor.jourtempo_ejp_jours_restants` | nombre de jours EJP restants (sur 22) |
-| `binary_sensor.jourtempo_demain_rouge` | allumé quand demain est un jour rouge |
+| `sensor.jourtempo_couleur_demain` | idem ; inconnu avant l'annonce de RTE, en fin de matinée |
+| `binary_sensor.jourtempo_demain_rouge` | allumé si demain est rouge, d'après la couleur officielle ou le signal de RTE (attribut `source`) |
+| `binary_sensor.jourtempo_apres_demain_rouge` | allumé si RTE a déjà signalé un jour rouge dans deux jours ; inconnu sinon |
+| `sensor.jourtempo_jours_restants_bleu`, `_blanc`, `_rouge` | jours restants dans la saison |
+| `sensor.jourtempo_ejp_aujourdhui`, `sensor.jourtempo_ejp_demain` | `ejp`, `normal`, `non_verifie` (pas encore publié par EDF), `hors_saison` |
+| `sensor.jourtempo_ejp_jours_restants` | jours EJP restants, sur 22 |
+| `calendar.jourtempo_tempo`, `calendar.jourtempo_ejp` | jours blancs et rouges, jours EJP, aux heures de la facture |
 
-Chaque fichier de l'API porte une date `perime_apres`. Passé cette date (panne prolongée de la source), les capteurs passent à **inconnu** plutôt que de garder une ancienne couleur : une automatisation ne se déclenchera jamais sur une donnée fausse.
+Masquées au départ : `sensor.jourtempo_color_today` et `sensor.jourtempo_color_tomorrow` donnent `blue`, `white` ou `red`, pour les cartes de tableau de bord qui attendent l'anglais. Pour les afficher : page de l'intégration, entité désactivée, **Activer**.
 
-Les capteurs suivent le jour de la facture, pas la date du calendrier :
+### Avec un contrat
 
-- **Tempo** : le jour va de 6 h à 6 h. Entre minuit et 6 h, « aujourd'hui » reste la couleur de la veille et « demain » celle du jour qui commence à 6 h. La bascule se fait à 6 h pile.
-- **EJP** : la pointe va de 7 h à 1 h. « Aujourd'hui » change donc à 1 h du matin.
+| Entité | Contrats | Valeurs |
+| --- | --- | --- |
+| `sensor.jourtempo_prix_kwh` | tous | prix TTC du kWh en ce moment ; attributs `prochain_prix`, `prochain_changement`, `grille_du` |
+| `sensor.jourtempo_abonnement` | tous | abonnement TTC par mois |
+| `sensor.jourtempo_periode` | Tempo, EJP, heures creuses | par exemple `rouge_hp`, `hc`, `ejp_pointe` |
+| `sensor.jourtempo_prochain_changement` | Tempo, EJP, heures creuses | date et heure du prochain changement de prix |
+| `binary_sensor.jourtempo_heures_creuses` | Tempo, heures creuses | allumé en heures creuses |
+| `binary_sensor.jourtempo_prix_fort` | Tempo, EJP | allumé de 6 h à 22 h un jour rouge, de 7 h à 1 h un jour EJP |
 
-L'attribut `date` de chaque capteur donne le jour concerné. (Jusqu'à la version 1.0.2, la bascule se faisait par erreur vers minuit.)
+**Heures creuses** : écrivez-les comme sur votre facture, par exemple `22:30-6:30` ou `1h-7h et 12h30-14h30`. Si votre contrat change d'horaires l'été, un second champ couvre avril à octobre.
 
-## Exemple : prévenir la veille d'un jour rouge
-
-```yaml
-alias: Tempo - demain rouge
-triggers:
-  - trigger: time
-    at: "18:00:00"
-conditions:
-  - condition: state
-    entity_id: binary_sensor.jourtempo_demain_rouge
-    state: "on"
-actions:
-  - action: notify.notify
-    data:
-      title: Jour rouge demain
-      message: >-
-        Demain est un jour Tempo rouge.
-        Il reste {{ states('sensor.jourtempo_jours_restants_rouge') }} jours rouges cette saison.
-```
-
-## Exemple : couper le chauffe-eau un jour rouge
+## Exemple : couper un appareil au prix fort
 
 ```yaml
-alias: Tempo - chauffe-eau coupé les jours rouges
+alias: Sèche-linge coupé au prix fort
 triggers:
-  - trigger: time
-    at: "06:05:00"
-conditions:
-  - condition: state
-    entity_id: sensor.jourtempo_couleur_aujourdhui
-    state: rouge
+  - trigger: state
+    entity_id: binary_sensor.jourtempo_prix_fort
+    to: "on"
 actions:
   - action: switch.turn_off
     target:
-      entity_id: switch.chauffe_eau
+      entity_id: switch.seche_linge
 ```
 
 ## Questions fréquentes
 
-**Faut-il un compte RTE ou une clé ?** Non. L'API de [jourtempo.fr](https://jourtempo.fr/api/) est publique et gratuite ; l'intégration n'envoie aucune donnée personnelle.
+**Faut-il un compte RTE ou une clé ?** Non. L'[API de Jour Tempo](https://jourtempo.fr/api/) est publique et gratuite. L'intégration n'envoie aucune donnée sur votre maison : votre contrat reste dans Home Assistant.
 
-**D'où viennent les données ?** Les couleurs Tempo viennent de l'API officielle de RTE, les jours EJP du calendrier publié par EDF. Jour Tempo les relève plusieurs fois par jour et les diffuse en JSON ; tous les champs sont décrits sur [jourtempo.fr/api/](https://jourtempo.fr/api/).
+**D'où viennent les données ?** Couleurs Tempo et jours de pointe PP : RTE. Jours EJP et grille de prix : EDF. Depuis le 1er novembre 2026, un jour PP signalé par RTE est toujours un jour rouge, et un jour « non PP » ne l'est jamais.
 
-**Puis-je interroger l'API plus souvent ?** Inutile : la couleur ne change qu'une fois par jour. L'intégration lit les deux fichiers toutes les 15 minutes, ce qui laisse la couleur de demain arriver dans Home Assistant dans le quart d'heure qui suit sa publication.
+**La grille change quand ?** En général le 1er février et le 1er août. Si la date de révision est passée sans que nous l'ayons relue, l'attribut `grille_a_verifier` du prix passe à `true`.
+
+**Un problème ?** Ouvrez un [ticket](https://github.com/jourtempo/ha-jourtempo/issues) avec le diagnostic : page de l'intégration, menu ⋮, **Télécharger les diagnostics**. Il ne contient que votre contrat et les dernières réponses de l'API.
 
 **Ce projet est-il lié à EDF ou à RTE ?** Non. Jour Tempo est un service indépendant ; seule la facture de votre fournisseur fait foi.
 
+## English
+
+French electricity tariffs for Home Assistant: live price per kWh, EDF Tempo colours, EJP days, off-peak hours. No key, no account. Red days can be known up to two days ahead. The interface is available in English.
+
 ## Licence
 
-MIT. Données : RTE (couleurs Tempo) et EDF (jours EJP), diffusées par [Jour Tempo](https://jourtempo.fr/).
+MIT. Données : RTE et EDF, diffusées par [Jour Tempo](https://jourtempo.fr/).
