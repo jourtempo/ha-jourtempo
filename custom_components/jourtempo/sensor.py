@@ -20,13 +20,13 @@ from .coordinator import JourTempoConfigEntry, JourTempoCoordinator, est_perime
 from .entity import JourTempoEntity
 
 
-def _couleur(fichier: dict[str, Any], jour: str) -> str | None:
-    code = (fichier.get(jour) or {}).get("code")
+def _couleur(bloc: dict[str, Any]) -> str | None:
+    code = bloc.get("code")
     return code if code in COULEURS else None  # « inconnu » avant l'annonce de RTE
 
 
-def _ejp(fichier: dict[str, Any], jour: str) -> str | None:
-    code = str((fichier.get(jour) or {}).get("code") or "").replace("-", "_")
+def _ejp(bloc: dict[str, Any]) -> str | None:
+    code = str(bloc.get("code") or "").replace("-", "_")
     return code if code in EJP_ETATS else None
 
 
@@ -35,14 +35,6 @@ def _restants(couleur: str) -> Callable[[dict[str, Any]], int | None]:
         compteur = ((fichier.get("saison") or {}).get("compteurs") or {}).get(couleur) or {}
         valeur = compteur.get("restants")
         return valeur if isinstance(valeur, int) else None
-
-    return lire
-
-
-def _attributs_jour(jour: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    def lire(fichier: dict[str, Any]) -> dict[str, Any]:
-        bloc = fichier.get(jour) or {}
-        return {"date": bloc.get("date"), "libelle": bloc.get("libelle"), "perime_apres": fichier.get("perime_apres")}
 
     return lire
 
@@ -61,7 +53,8 @@ class JourTempoSensorDescription(SensorEntityDescription):
     """Où lire la valeur dans l'API."""
 
     fichier: str  # "tempo" ou "ejp"
-    valeur: Callable[[dict[str, Any]], Any]
+    valeur: Callable[[dict[str, Any]], Any]  # reçoit le bloc du jour si `jour` est donné, sinon le fichier
+    jour: str | None = None  # "aujourdhui" ou "demain", au sens de la facture
     attributs: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
 
@@ -72,8 +65,8 @@ CAPTEURS: tuple[JourTempoSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=COULEURS,
         fichier="tempo",
-        valeur=lambda f: _couleur(f, "aujourdhui"),
-        attributs=_attributs_jour("aujourdhui"),
+        valeur=_couleur,
+        jour="aujourdhui",
     ),
     JourTempoSensorDescription(
         key="couleur_demain",
@@ -81,8 +74,8 @@ CAPTEURS: tuple[JourTempoSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=COULEURS,
         fichier="tempo",
-        valeur=lambda f: _couleur(f, "demain"),
-        attributs=_attributs_jour("demain"),
+        valeur=_couleur,
+        jour="demain",
     ),
     *(
         JourTempoSensorDescription(
@@ -101,8 +94,8 @@ CAPTEURS: tuple[JourTempoSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=EJP_ETATS,
         fichier="ejp",
-        valeur=lambda f: _ejp(f, "aujourdhui"),
-        attributs=_attributs_jour("aujourdhui"),
+        valeur=_ejp,
+        jour="aujourdhui",
     ),
     JourTempoSensorDescription(
         key="ejp_demain",
@@ -110,8 +103,8 @@ CAPTEURS: tuple[JourTempoSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=EJP_ETATS,
         fichier="ejp",
-        valeur=lambda f: _ejp(f, "demain"),
-        attributs=_attributs_jour("demain"),
+        valeur=_ejp,
+        jour="demain",
     ),
     JourTempoSensorDescription(
         key="ejp_jours_restants",
@@ -147,12 +140,20 @@ class JourTempoSensor(JourTempoEntity, SensorEntity):
 
     @property
     def native_value(self) -> Any:
-        fichier = self._fichier()
-        return None if fichier is None else self.entity_description.valeur(fichier)
+        description = self.entity_description
+        if description.jour is not None:
+            source = self.coordinator.bloc(description.fichier, description.jour)
+        else:
+            source = self._fichier()
+        return None if source is None else description.valeur(source)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        fichier = getattr(self.coordinator.data, self.entity_description.fichier, None)
-        if not fichier or self.entity_description.attributs is None:
+        description = self.entity_description
+        fichier = getattr(self.coordinator.data, description.fichier, None)
+        if not fichier:
             return None
-        return self.entity_description.attributs(fichier)
+        if description.jour is not None:
+            bloc = self.coordinator.bloc(description.fichier, description.jour) or {}
+            return {"date": bloc.get("date"), "libelle": bloc.get("libelle"), "perime_apres": fichier.get("perime_apres")}
+        return None if description.attributs is None else description.attributs(fichier)

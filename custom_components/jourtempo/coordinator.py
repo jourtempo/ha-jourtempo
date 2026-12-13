@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta, tzinfo
 import logging
 from typing import Any
 
@@ -16,7 +16,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, REQUEST_TIMEOUT, SCAN_INTERVAL, URL_EJP, URL_TEMPO, USER_AGENT
+from .const import DEBUT_JOUR, DOMAIN, REQUEST_TIMEOUT, SCAN_INTERVAL, URL_EJP, URL_TEMPO, USER_AGENT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -65,12 +65,40 @@ def est_perime(fichier: dict[str, Any] | None) -> bool:
     return dt_util.now() > quand
 
 
+def jour_facture(nom: str, fuseau: tzinfo) -> date:
+    """Jour en cours sur la facture, à l'heure de Paris : il commence à 6 h (Tempo) ou à 1 h (EJP).
+
+    Le décalage se retire à l'heure affichée par l'horloge, pas au temps écoulé : juste aussi
+    les nuits de changement d'heure.
+    """
+    horloge = dt_util.now(fuseau).replace(tzinfo=None)
+    return (horloge - DEBUT_JOUR[nom]).date()
+
+
+def bloc_du_jour(nom: str, fichier: dict[str, Any], jour: date) -> dict[str, Any]:
+    """Couleur ou état EJP d'une date, au format des blocs `aujourdhui` et `demain` de l'API."""
+    cle = jour.isoformat()
+    for bloc in (fichier.get("aujourdhui"), fichier.get("demain")):
+        if isinstance(bloc, dict) and bloc.get("date") == cle:
+            return bloc
+    # La veille, entre minuit et le début du jour facturé : l'API la garde dans son calendrier.
+    if nom == "tempo":
+        code = (fichier.get("calendrier") or {}).get(cle)
+        return {"date": cle, "code": code, "libelle": (fichier.get("legende") or {}).get(code)}
+    ejp = ((fichier.get("jours") or {}).get(cle) or {}).get("ejp")
+    if isinstance(ejp, bool):
+        return {"date": cle, "code": "ejp" if ejp else "normal", "libelle": "Jour EJP" if ejp else "Jour normal"}
+    if 4 <= jour.month <= 10:  # nuit du 1er novembre, avant 1 h
+        return {"date": cle, "code": "hors-saison", "libelle": "Hors saison"}
+    return {"date": cle, "code": None, "libelle": None}
+
+
 class JourTempoCoordinator(DataUpdateCoordinator[JourTempoDonnees]):
     """Interroge l'API toutes les 15 minutes."""
 
     config_entry: JourTempoConfigEntry
 
-    def __init__(self, hass: HomeAssistant, entry: JourTempoConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: JourTempoConfigEntry, fuseau: tzinfo) -> None:
         super().__init__(
             hass,
             _LOGGER,
@@ -79,6 +107,17 @@ class JourTempoCoordinator(DataUpdateCoordinator[JourTempoDonnees]):
             update_interval=SCAN_INTERVAL,
         )
         self._session = async_get_clientsession(hass)
+        self._fuseau = fuseau
+
+    def bloc(self, nom: str, jour: str) -> dict[str, Any] | None:
+        """Bloc du jour facturé (`aujourdhui`) ou du suivant (`demain`) ; None si la donnée est périmée."""
+        fichier: dict[str, Any] | None = getattr(self.data, nom, None)
+        if est_perime(fichier):
+            return None
+        quand = jour_facture(nom, self._fuseau)
+        if jour == "demain":
+            quand += timedelta(days=1)
+        return bloc_du_jour(nom, fichier, quand)
 
     async def _async_update_data(self) -> JourTempoDonnees:
         precedent = self.data or JourTempoDonnees()

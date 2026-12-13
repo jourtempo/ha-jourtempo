@@ -41,7 +41,12 @@ Copiez le dossier `custom_components/jourtempo` dans le dossier `custom_componen
 
 Chaque fichier de l'API porte une date `perime_apres`. Passé cette date (panne prolongée de la source), les capteurs passent à **inconnu** plutôt que de garder une ancienne couleur : une automatisation ne se déclenchera jamais sur une donnée fausse.
 
-Le jour Tempo commence à 6 h : entre minuit et 6 h, « aujourd'hui » reste la couleur de la veille, comme sur la facture.
+Les capteurs suivent le jour de la facture, pas la date du calendrier :
+
+- **Tempo** : le jour va de 6 h à 6 h. Entre minuit et 6 h, « aujourd'hui » reste la couleur de la veille et « demain » celle du jour qui commence à 6 h. La bascule se fait à 6 h pile.
+- **EJP** : la pointe va de 7 h à 1 h. « Aujourd'hui » change donc à 1 h du matin.
+
+L'attribut `date` de chaque capteur donne le jour concerné. (Jusqu'à la version 1.0.2, la bascule se faisait par erreur vers minuit.)
 
 ## Exemple : prévenir la veille d'un jour rouge
 

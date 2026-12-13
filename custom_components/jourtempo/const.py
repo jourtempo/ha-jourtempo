@@ -13,6 +13,11 @@ URL_DOC = "https://jourtempo.fr/api/"
 USER_AGENT = "ha-jourtempo/1.0"
 
 SCAN_INTERVAL = timedelta(minutes=15)
+FUSEAU = "Europe/Paris"
+
+# L'API change de date à minuit, pas le contrat : un jour Tempo va de 6 h à 6 h,
+# la pointe d'un jour EJP va de 7 h à 1 h. Décalage à retirer à l'heure pour avoir le jour facturé.
+DEBUT_JOUR = {"tempo": timedelta(hours=6), "ejp": timedelta(hours=1)}
 REQUEST_TIMEOUT = 20
 
 ATTRIBUTION = "Couleurs Tempo : RTE. Jours EJP : EDF. Diffusé par Jour Tempo (jourtempo.fr)"
