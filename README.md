@@ -85,7 +85,7 @@ actions:
 
 **Faut-il un compte RTE ou une clé ?** Non. L'[API de Jour Tempo](https://jourtempo.fr/api/) est publique et gratuite. L'intégration n'envoie aucune donnée sur votre maison : votre contrat reste dans Home Assistant.
 
-**D'où viennent les données ?** Couleurs Tempo et jours de pointe PP : RTE. Jours EJP et grille de prix : EDF. Depuis le 1er novembre 2026, un jour PP signalé par RTE est toujours un jour rouge, et un jour « non PP » ne l'est jamais.
+**D'où viennent les données ?** Couleurs Tempo et jours de pointe PP : RTE. Jours EJP et grille de prix : EDF. Depuis le 1er novembre 2026, RTE tire les jours rouges avec les jours PP : un jour PP signalé à l'avance annonce un jour rouge. Seule exception, très rare : une alerte Ecowatt tombée après 10 h 30 la veille peut imposer un jour PP sans jour rouge. La couleur officielle passe donc toujours avant le signal.
 
 **La grille change quand ?** En général le 1er février et le 1er août. Si la date de révision est passée sans que nous l'ayons relue, l'attribut `grille_a_verifier` du prix passe à `true`.
 
