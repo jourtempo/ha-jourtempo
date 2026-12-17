@@ -28,6 +28,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: JourTempoConfigEntry) ->
             coordinator.async_update_listeners()
 
     entry.async_on_unload(async_track_time_change(hass, _chaque_minute, second=0))
+    # Après chaque relève, l'état mémorisé est celui des données publiées : une échéance qui suit de près une relève
+    # est vue à la minute suivante, sans notification en double.
+    entry.async_on_unload(coordinator.async_add_listener(coordinator.memoriser_etat))
     entry.async_on_unload(entry.add_update_listener(_options_changees))
     return True
 

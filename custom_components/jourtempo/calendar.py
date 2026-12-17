@@ -67,6 +67,12 @@ class CalendrierTempo(_Calendrier):
     def _evenements(self) -> list[CalendarEvent]:
         donnees = self.coordinator.data
         couleurs = dict((donnees.tempo or {}).get("calendrier") or {})
+        if not est_perime(donnees.tempo):
+            # Couleur officielle annoncée dans un bloc daté alors que le calendrier dit encore « inconnu ».
+            for nom in ("aujourdhui", "demain"):
+                bloc = (donnees.tempo or {}).get(nom)
+                if isinstance(bloc, dict) and bloc.get("code") in COULEURS and couleurs.get(bloc.get("date")) not in COULEURS:
+                    couleurs[bloc["date"]] = bloc["code"]
         if est_perime(donnees.tempo):
             # Donnée périmée : seuls les jours déjà finis restent (un fait passé), aucun jour en cours ni à venir.
             fini = jour_facture("tempo", self.coordinator.fuseau).isoformat()
@@ -78,11 +84,7 @@ class CalendrierTempo(_Calendrier):
         }
         if not est_perime(donnees.pp):
             for j, code in (donnees.pp.get("calendrier") or {}).items():
-                if (
-                    code == "pp"
-                    and couleurs.get(j) not in COULEURS
-                    and self.coordinator.couleur(date.fromisoformat(j)) is None  # la couleur officielle passe avant
-                ):
+                if code == "pp" and couleurs.get(j) not in COULEURS:  # la couleur officielle passe avant
                     sortie[date.fromisoformat(j)] = (
                         "Jour rouge Tempo (signal RTE)",
                         "Jour PP signalé par RTE : ce sera un jour rouge. Couleur officielle la veille vers 10 h 30.",

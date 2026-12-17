@@ -196,9 +196,9 @@ class JourTempoCoordinator(DataUpdateCoordinator[JourTempoDonnees]):
         quand = prochaine_bascule(self.contrat, self.horloge(), self.periode_a)
         return None if quand is None else quand.replace(tzinfo=self.fuseau)
 
-    def a_bascule(self) -> bool:
-        """Vrai une seule fois, à la minute où le jour facturé ou la période de prix change."""
-        etat = (
+    def _etat(self) -> tuple:
+        """Ce qui, en changeant, doit faire republier les capteurs : jour facturé, période, validité des fichiers."""
+        return (
             jour_facture("tempo", self.fuseau),
             jour_facture("ejp", self.fuseau),
             self.periode_a(self.horloge()),
@@ -207,6 +207,14 @@ class JourTempoCoordinator(DataUpdateCoordinator[JourTempoDonnees]):
             est_perime(self.data.ejp),
             est_perime(self.data.pp),
         )
+
+    def memoriser_etat(self) -> None:
+        """Appelé après chaque publication des données : le contrôle de la minute repart de l'état publié."""
+        self._dernier_etat = self._etat()
+
+    def a_bascule(self) -> bool:
+        """Vrai une seule fois, à la minute où le jour facturé, la période de prix ou une validité change."""
+        etat = self._etat()
         change = etat != self._dernier_etat
         self._dernier_etat = etat
         return change
@@ -232,10 +240,7 @@ class JourTempoCoordinator(DataUpdateCoordinator[JourTempoDonnees]):
         if isinstance(reponses.get("tarifs"), dict):
             self._tarifs_lus = maintenant
         # Un fichier en erreur garde sa dernière valeur ; `perime_apres` passe
-        # ensuite les capteurs à « inconnu » si la panne dure. Les données publiées
-        # changent : le contrôle de chaque minute repart de zéro (une échéance qui
-        # suit de près une relève est ainsi bien vue).
-        self._dernier_etat = None
+        # ensuite les capteurs à « inconnu » si la panne dure.
         return JourTempoDonnees(
             **{
                 nom: reponses[nom] if isinstance(reponses.get(nom), dict) else getattr(precedent, nom)

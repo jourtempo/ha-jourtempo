@@ -578,6 +578,23 @@ async def test_calendrier_pp_ne_contredit_pas_la_couleur_officielle(
     assert reponse["calendar.jourtempo_tempo"]["events"] == []
 
 
+@pytest.mark.freeze_time("2026-12-07T12:30:00+01:00")
+async def test_calendrier_couleur_officielle_du_bloc(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """Rouge annoncé pour le 8 dans le bloc « demain » (calendrier encore « inconnu ») : un jour rouge officiel."""
+    tempo = {**NUIT_TEMPO, "demain": {"date": "2026-12-08", "code": "rouge", "libelle": "Rouge"},
+             "calendrier": {**NUIT_TEMPO["calendrier"], "2026-12-08": "inconnu"}}
+    pp = {**PP, "perime_apres": "2026-12-08T12:00:00+01:00", "calendrier": {"2026-12-08": "pp"}}
+    _api(aioclient_mock, tempo=tempo, pp=pp)
+    await _installer(hass)
+    reponse = await hass.services.async_call(
+        "calendar", "get_events",
+        {"entity_id": ["calendar.jourtempo_tempo"],
+         "start_date_time": "2026-12-08T07:00:00+01:00", "end_date_time": "2026-12-10T00:00:00+01:00"},
+        blocking=True, return_response=True,
+    )
+    assert [e["summary"] for e in reponse["calendar.jourtempo_tempo"]["events"]] == ["Jour rouge Tempo"]
+
+
 @pytest.mark.freeze_time(MAINTENANT)
 async def test_grille_absente(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     """Grille ou signaux PP injoignables : les couleurs marchent, le prix est inconnu, rien ne plante."""
