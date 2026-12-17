@@ -518,7 +518,7 @@ async def test_calendrier_pp_sur_couleur_inconnue(hass: HomeAssistant, aioclient
     reponse = await hass.services.async_call(
         "calendar", "get_events",
         {"entity_id": ["calendar.jourtempo_tempo"],
-         "start_date_time": "2026-12-08T00:00:00+01:00", "end_date_time": "2026-12-10T00:00:00+01:00"},
+         "start_date_time": "2026-12-08T07:00:00+01:00", "end_date_time": "2026-12-10T00:00:00+01:00"},
         blocking=True, return_response=True,
     )
     assert [e["summary"] for e in reponse["calendar.jourtempo_tempo"]["events"]] == ["Jour rouge Tempo (signal RTE)"]
