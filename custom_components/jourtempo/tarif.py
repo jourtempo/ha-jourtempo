@@ -104,6 +104,20 @@ def periode(
     return None
 
 
+def heures_creuses(
+    contrat: Contrat,
+    quand: datetime,
+    couleur: Callable[[date], str | None],
+    ejp: Callable[[date], bool | None],
+) -> bool | None:
+    """Vrai pendant les heures creuses du contrat. En Tempo, de 22 h à 6 h, que la couleur du jour soit connue ou non :
+    un chauffe-eau doit pouvoir s'arrêter à 6 h même si RTE n'a pas encore publié la couleur."""
+    if contrat.option == "tempo":
+        return not 6 <= quand.hour < 22
+    nom = periode(contrat, quand, couleur, ejp)
+    return None if nom is None else nom.endswith("hc")
+
+
 def prix_kwh(contrat: Contrat, nom: str | None, grille: dict[str, Any] | None) -> float | None:
     """Prix TTC du kWh en euros pour une période ; le prix saisi par le foyer passe avant la grille."""
     if nom is None:

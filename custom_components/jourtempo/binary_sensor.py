@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .coordinator import JourTempoConfigEntry, jour_facture
 from .entity import JourTempoEntity, retirer_absentes
-from .tarif import PRIX_FORT
+from .tarif import PRIX_FORT, heures_creuses
 
 
 async def async_setup_entry(
@@ -71,8 +71,8 @@ class JourTempoHeuresCreuses(JourTempoEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        periode = self.coordinator.periode_a(self.coordinator.horloge())
-        return None if periode is None else periode.endswith("hc")
+        coordinator = self.coordinator
+        return heures_creuses(coordinator.contrat, coordinator.horloge(), coordinator.couleur, coordinator.est_ejp)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

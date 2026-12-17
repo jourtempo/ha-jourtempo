@@ -446,6 +446,84 @@ async def test_calendriers(hass: HomeAssistant, aioclient_mock: AiohttpClientMoc
     assert [(e["start"], e["end"]) for e in ejp] == [("2026-12-08T07:00:00+01:00", "2026-12-09T01:00:00+01:00")]
 
 
+# --- Audit du 17/12/2026 : couleur inconnue à 6 h, signal PP périmé seul, calendriers périmés ---
+
+
+@pytest.mark.freeze_time("2026-12-07T05:58:00+01:00")
+async def test_heures_creuses_tempo_sans_couleur(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory
+) -> None:
+    """Couleur du jour pas encore publiée à 6 h : les heures creuses finissent quand même à 6 h (chauffe-eau arrêté)."""
+    tempo = {**NUIT_TEMPO, "aujourdhui": {"date": "2026-12-07", "code": "inconnu", "libelle": "Pas encore annoncée"},
+             "calendrier": {"2026-12-05": "bleu", "2026-12-06": "bleu"}}
+    _api(aioclient_mock, tempo=tempo)
+    assert (await _configurer(hass, {"contrat": "tempo", "puissance": "9"}))["type"] is FlowResultType.CREATE_ENTRY
+    assert _etat(hass, "binary_sensor.jourtempo_heures_creuses") == "on"
+    await _avancer(hass, freezer, "2026-12-07T06:00:00+01:00")
+    assert _etat(hass, "binary_sensor.jourtempo_heures_creuses") == "off"
+    assert _etat(hass, "sensor.jourtempo_prix_kwh") == "unknown"  # le prix, lui, reste inconnu
+    await _avancer(hass, freezer, "2026-12-07T21:59:00+01:00")
+    await _avancer(hass, freezer, "2026-12-07T22:00:00+01:00")
+    assert _etat(hass, "binary_sensor.jourtempo_heures_creuses") == "on"
+
+
+@pytest.mark.freeze_time("2026-12-06T11:50:00+01:00")
+async def test_signal_pp_perime_seul(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory
+) -> None:
+    """Le fichier PP expire seul à midi : « après-demain rouge » devient inconnu à la minute, sans attendre la relève."""
+    tempo = {**NUIT_TEMPO, "aujourdhui": {"date": "2026-12-06", "code": "bleu", "libelle": "Bleu"},
+             "demain": {"date": "2026-12-07", "code": "rouge", "libelle": "Rouge"}}
+    pp = {**PP, "perime_apres": "2026-12-06T12:00:00+01:00", "calendrier": {"2026-12-08": "pp"}}
+    _api(aioclient_mock, tempo=tempo, pp=pp)
+    await _installer(hass)
+    assert _etat(hass, "binary_sensor.jourtempo_apres_demain_rouge") == "on"
+    await _avancer(hass, freezer, "2026-12-06T12:01:00+01:00")
+    assert _etat(hass, "binary_sensor.jourtempo_apres_demain_rouge") == "unknown"
+
+
+@pytest.mark.freeze_time("2026-12-07T12:30:00+01:00")
+async def test_calendriers_perimes(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory
+) -> None:
+    """Panne : au-delà de perime_apres, plus de jour rouge ni de jour EJP en cours ou à venir ; les jours finis restent."""
+    tempo = {**NUIT_TEMPO, "calendrier": {**NUIT_TEMPO["calendrier"], "2026-12-08": "rouge"}}
+    ejp = {**NUIT_EJP, "perime_apres": "2026-12-08T12:00:00+01:00",
+           "jours": {"2026-12-07": {"ejp": True}, "2026-12-08": {"ejp": True}}}
+    _api(aioclient_mock, tempo=tempo, ejp=ejp)
+    await _installer(hass)
+    aioclient_mock.clear_requests()
+    for url in (URL_TEMPO, URL_EJP, URL_PP, URL_TARIFS):
+        aioclient_mock.get(url, status=500)
+    await _avancer(hass, freezer, "2026-12-08T12:05:00+01:00")
+    reponse = await hass.services.async_call(
+        "calendar", "get_events",
+        {"entity_id": ["calendar.jourtempo_tempo", "calendar.jourtempo_ejp"],
+         "start_date_time": "2026-12-01T00:00:00+01:00", "end_date_time": "2026-12-31T00:00:00+01:00"},
+        blocking=True, return_response=True,
+    )
+    tempo_ev, ejp_ev = (reponse[f"calendar.jourtempo_{x}"]["events"] for x in ("tempo", "ejp"))
+    assert [e["start"] for e in tempo_ev] == ["2026-12-07T06:00:00+01:00"]
+    assert [e["start"] for e in ejp_ev] == ["2026-12-07T07:00:00+01:00"]
+    assert _etat(hass, "calendar.jourtempo_tempo") == "off"
+
+
+@pytest.mark.freeze_time("2026-12-07T09:00:00+01:00")
+async def test_calendrier_pp_sur_couleur_inconnue(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """Une date notée « inconnu » dans le calendrier Tempo reçoit quand même l'annonce PP de RTE."""
+    tempo = {**NUIT_TEMPO, "calendrier": {**NUIT_TEMPO["calendrier"], "2026-12-08": "inconnu"}}
+    pp = {**PP, "perime_apres": "2026-12-08T12:00:00+01:00", "calendrier": {"2026-12-08": "pp"}}
+    _api(aioclient_mock, tempo=tempo, pp=pp)
+    await _installer(hass)
+    reponse = await hass.services.async_call(
+        "calendar", "get_events",
+        {"entity_id": ["calendar.jourtempo_tempo"],
+         "start_date_time": "2026-12-08T00:00:00+01:00", "end_date_time": "2026-12-10T00:00:00+01:00"},
+        blocking=True, return_response=True,
+    )
+    assert [e["summary"] for e in reponse["calendar.jourtempo_tempo"]["events"]] == ["Jour rouge Tempo (signal RTE)"]
+
+
 @pytest.mark.freeze_time(MAINTENANT)
 async def test_grille_absente(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     """Grille ou signaux PP injoignables : les couleurs marchent, le prix est inconnu, rien ne plante."""

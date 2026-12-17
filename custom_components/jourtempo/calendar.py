@@ -9,7 +9,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .coordinator import JourTempoConfigEntry, JourTempoCoordinator, est_perime
+from .const import COULEURS
+from .coordinator import JourTempoConfigEntry, JourTempoCoordinator, est_perime, jour_facture
 from .entity import JourTempoEntity, retirer_absentes
 
 
@@ -66,6 +67,10 @@ class CalendrierTempo(_Calendrier):
     def _evenements(self) -> list[CalendarEvent]:
         donnees = self.coordinator.data
         couleurs = dict((donnees.tempo or {}).get("calendrier") or {})
+        if est_perime(donnees.tempo):
+            # Donnée périmée : seuls les jours déjà finis restent (un fait passé), aucun jour en cours ni à venir.
+            fini = jour_facture("tempo", self.coordinator.fuseau).isoformat()
+            couleurs = {j: c for j, c in couleurs.items() if j < fini}
         sortie = {
             date.fromisoformat(j): (f"Jour {c} Tempo", "Couleur officielle publiée par RTE, de 6 h à 6 h.")
             for j, c in couleurs.items()
@@ -73,7 +78,7 @@ class CalendrierTempo(_Calendrier):
         }
         if not est_perime(donnees.pp):
             for j, code in (donnees.pp.get("calendrier") or {}).items():
-                if code == "pp" and j not in couleurs:
+                if code == "pp" and couleurs.get(j) not in COULEURS:
                     sortie[date.fromisoformat(j)] = (
                         "Jour rouge Tempo (signal RTE)",
                         "Jour PP signalé par RTE : ce sera un jour rouge. Couleur officielle la veille vers 10 h 30.",
@@ -86,6 +91,9 @@ class CalendrierEjp(_Calendrier):
 
     def _evenements(self) -> list[CalendarEvent]:
         jours = (self.coordinator.data.ejp or {}).get("jours") or {}
+        if est_perime(self.coordinator.data.ejp):
+            fini = jour_facture("ejp", self.coordinator.fuseau).isoformat()
+            jours = {j: v for j, v in jours.items() if j < fini}
         return [
             self._evenement(date.fromisoformat(j), 7, 18, "Jour EJP", "Prix de pointe de 7 h à 1 h, d'après EDF.")
             for j in sorted(jours)

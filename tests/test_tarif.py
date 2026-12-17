@@ -8,6 +8,7 @@ from custom_components.jourtempo.tarif import (
     Contrat,
     PlagesInvalides,
     abonnement,
+    heures_creuses,
     lire_plages,
     periode,
     prix_kwh,
@@ -126,3 +127,23 @@ def test_base_et_abonnement():
 def test_prochaine_bascule(contrat, quand, attendu):
     obtenu = prochaine_bascule(contrat, a(quand), lambda q: periode(contrat, q, COULEURS.get, EJP.get))
     assert obtenu == (a(attendu) if attendu else None)
+
+
+@pytest.mark.parametrize(("quand", "attendu"), [
+    ("2026-12-10T05:59", True),
+    ("2026-12-10T06:00", False),  # couleur du 10 pas encore publiée : on sait quand même que ce sont des heures pleines
+    ("2026-12-10T21:59", False),
+    ("2026-12-10T22:00", True),
+    ("2026-12-07T06:00", False),  # couleur connue (rouge) : même réponse
+])
+def test_heures_creuses_tempo_sans_couleur(quand, attendu):
+    """Audit du 17/12/2026 : à 6 h, une couleur inconnue rendait le capteur « heures creuses » inconnu, et le
+    modèle du chauffe-eau ne recevait aucun ordre d'arrêt."""
+    assert heures_creuses(Contrat("tempo", 9), a(quand), COULEURS.get, EJP.get) is attendu
+
+
+def test_heures_creuses_autres_contrats():
+    hc = Contrat("hc", 6, lire_plages("22h30-6h30"))
+    assert heures_creuses(hc, a("2026-12-07T22:30"), COULEURS.get, EJP.get) is True
+    assert heures_creuses(hc, a("2026-12-07T22:29"), COULEURS.get, EJP.get) is False
+

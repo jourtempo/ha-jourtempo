@@ -36,7 +36,7 @@ from .const import (
     URL_TEMPO,
     USER_AGENT,
 )
-from .tarif import SANS_CONTRAT, Contrat, lire_plages, periode, prochaine_bascule
+from .tarif import SANS_CONTRAT, Contrat, heures_creuses, lire_plages, periode, prochaine_bascule
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -202,8 +202,10 @@ class JourTempoCoordinator(DataUpdateCoordinator[JourTempoDonnees]):
             jour_facture("tempo", self.fuseau),
             jour_facture("ejp", self.fuseau),
             self.periode_a(self.horloge()),
+            heures_creuses(self.contrat, self.horloge(), self.couleur, self.est_ejp),
             est_perime(self.data.tempo),
             est_perime(self.data.ejp),
+            est_perime(self.data.pp),
         )
         change = etat != self._dernier_etat
         self._dernier_etat = etat
