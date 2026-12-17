@@ -71,8 +71,14 @@ class CalendrierTempo(_Calendrier):
             # Couleur officielle annoncée dans un bloc daté alors que le calendrier dit encore « inconnu ».
             for nom in ("aujourdhui", "demain"):
                 bloc = (donnees.tempo or {}).get(nom)
-                if isinstance(bloc, dict) and bloc.get("code") in COULEURS and couleurs.get(bloc.get("date")) not in COULEURS:
-                    couleurs[bloc["date"]] = bloc["code"]
+                jour = bloc.get("date") if isinstance(bloc, dict) else None
+                if not isinstance(jour, str) or bloc.get("code") not in COULEURS or couleurs.get(jour) in COULEURS:
+                    continue
+                try:
+                    date.fromisoformat(jour)  # un bloc sans date valable est ignoré
+                except ValueError:
+                    continue
+                couleurs[jour] = bloc["code"]
         if est_perime(donnees.tempo):
             # Donnée périmée : seuls les jours déjà finis restent (un fait passé), aucun jour en cours ni à venir.
             fini = jour_facture("tempo", self.coordinator.fuseau).isoformat()
