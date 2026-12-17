@@ -478,7 +478,9 @@ async def test_signal_pp_perime_seul(
     _api(aioclient_mock, tempo=tempo, pp=pp)
     await _installer(hass)
     assert _etat(hass, "binary_sensor.jourtempo_apres_demain_rouge") == "on"
-    await _avancer(hass, freezer, "2026-12-06T12:01:00+01:00")
+    await _avancer(hass, freezer, "2026-12-06T11:59:00+01:00")  # premier passage de la minute : état mémorisé
+    assert _etat(hass, "binary_sensor.jourtempo_apres_demain_rouge") == "on"
+    await _avancer(hass, freezer, "2026-12-06T12:01:00+01:00")  # pas de relève avant 12:05 : seule l'échéance compte
     assert _etat(hass, "binary_sensor.jourtempo_apres_demain_rouge") == "unknown"
 
 
