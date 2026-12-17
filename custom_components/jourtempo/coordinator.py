@@ -90,8 +90,8 @@ def est_perime(fichier: dict[str, Any] | None) -> bool:
     if not fichier:
         return True
     limite = fichier.get("perime_apres")
-    if not limite:
-        return True
+    if not isinstance(limite, str) or not limite:
+        return True  # absente ou mal typée (un nombre, une liste…) : la donnée n'est plus garantie
     try:
         quand = datetime.fromisoformat(limite)
     except ValueError:
@@ -232,7 +232,10 @@ class JourTempoCoordinator(DataUpdateCoordinator[JourTempoDonnees]):
         if isinstance(reponses.get("tarifs"), dict):
             self._tarifs_lus = maintenant
         # Un fichier en erreur garde sa dernière valeur ; `perime_apres` passe
-        # ensuite les capteurs à « inconnu » si la panne dure.
+        # ensuite les capteurs à « inconnu » si la panne dure. Les données publiées
+        # changent : le contrôle de chaque minute repart de zéro (une échéance qui
+        # suit de près une relève est ainsi bien vue).
+        self._dernier_etat = None
         return JourTempoDonnees(
             **{
                 nom: reponses[nom] if isinstance(reponses.get(nom), dict) else getattr(precedent, nom)

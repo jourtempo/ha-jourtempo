@@ -78,7 +78,11 @@ class CalendrierTempo(_Calendrier):
         }
         if not est_perime(donnees.pp):
             for j, code in (donnees.pp.get("calendrier") or {}).items():
-                if code == "pp" and couleurs.get(j) not in COULEURS:
+                if (
+                    code == "pp"
+                    and couleurs.get(j) not in COULEURS
+                    and self.coordinator.couleur(date.fromisoformat(j)) is None  # la couleur officielle passe avant
+                ):
                     sortie[date.fromisoformat(j)] = (
                         "Jour rouge Tempo (signal RTE)",
                         "Jour PP signalé par RTE : ce sera un jour rouge. Couleur officielle la veille vers 10 h 30.",

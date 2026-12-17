@@ -526,6 +526,58 @@ async def test_calendrier_pp_sur_couleur_inconnue(hass: HomeAssistant, aioclient
     assert [e["summary"] for e in reponse["calendar.jourtempo_tempo"]["events"]] == ["Jour rouge Tempo (signal RTE)"]
 
 
+@pytest.mark.freeze_time("2026-12-09T00:58:00+01:00")
+async def test_pp_mal_forme_ne_bloque_pas_les_bascules(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory
+) -> None:
+    """Un perime_apres PP mal typé ne doit pas empêcher la fin de la pointe EJP à 1 h."""
+    _api(aioclient_mock, ejp=NUIT_EJP, pp={**PP, "perime_apres": 123})
+    assert (await _configurer(hass, {"contrat": "ejp", "puissance": "9"}))["type"] is FlowResultType.CREATE_ENTRY
+    await _avancer(hass, freezer, "2026-12-09T00:59:00+01:00")
+    assert _etat(hass, "sensor.jourtempo_prix_kwh") == "0.4324"
+    await _avancer(hass, freezer, "2026-12-09T01:00:00+01:00")
+    assert _etat(hass, "sensor.jourtempo_prix_kwh") == "0.1789"
+
+
+@pytest.mark.freeze_time("2026-12-06T11:45:30+01:00")
+async def test_pp_valable_peu_avant_son_echeance(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory
+) -> None:
+    """PP périmé, puis une relève apporte un PP valable 20 secondes : son échéance est vue à la minute suivante."""
+    tempo = {**NUIT_TEMPO, "aujourdhui": {"date": "2026-12-06", "code": "bleu", "libelle": "Bleu"},
+             "demain": {"date": "2026-12-07", "code": "rouge", "libelle": "Rouge"}}
+    pp = {**PP, "perime_apres": "2026-12-06T11:00:00+01:00", "calendrier": {"2026-12-08": "pp"}}
+    _api(aioclient_mock, tempo=tempo, pp=pp)
+    await _installer(hass)
+    await _avancer(hass, freezer, "2026-12-06T11:59:00+01:00")
+    assert _etat(hass, "binary_sensor.jourtempo_apres_demain_rouge") == "unknown"
+    _api(aioclient_mock, tempo=tempo, pp={**pp, "perime_apres": "2026-12-06T12:00:50+01:00"})
+    await _avancer(hass, freezer, "2026-12-06T12:00:00+01:00")
+    await _avancer(hass, freezer, "2026-12-06T12:00:35+01:00")  # relève (prévue 15 min après 11:45:30)
+    assert _etat(hass, "binary_sensor.jourtempo_apres_demain_rouge") == "on"
+    await _avancer(hass, freezer, "2026-12-06T12:01:00+01:00")
+    assert _etat(hass, "binary_sensor.jourtempo_apres_demain_rouge") == "unknown"
+
+
+@pytest.mark.freeze_time("2026-12-07T12:30:00+01:00")
+async def test_calendrier_pp_ne_contredit_pas_la_couleur_officielle(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Bleu annoncé pour le 8 dans le bloc « demain » (calendrier encore « inconnu ») : pas d'annonce rouge PP."""
+    tempo = {**NUIT_TEMPO, "demain": {"date": "2026-12-08", "code": "bleu", "libelle": "Bleu"},
+             "calendrier": {**NUIT_TEMPO["calendrier"], "2026-12-08": "inconnu"}}
+    pp = {**PP, "perime_apres": "2026-12-08T12:00:00+01:00", "calendrier": {"2026-12-08": "pp"}}
+    _api(aioclient_mock, tempo=tempo, pp=pp)
+    await _installer(hass)
+    reponse = await hass.services.async_call(
+        "calendar", "get_events",
+        {"entity_id": ["calendar.jourtempo_tempo"],
+         "start_date_time": "2026-12-08T07:00:00+01:00", "end_date_time": "2026-12-10T00:00:00+01:00"},
+        blocking=True, return_response=True,
+    )
+    assert reponse["calendar.jourtempo_tempo"]["events"] == []
+
+
 @pytest.mark.freeze_time(MAINTENANT)
 async def test_grille_absente(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     """Grille ou signaux PP injoignables : les couleurs marchent, le prix est inconnu, rien ne plante."""
