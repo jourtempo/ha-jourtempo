@@ -28,5 +28,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - run: python -m pip install pytest-homeassistant-custom-component
+      # habluetooth 10 a retiré recover_adapter, encore appelé par pytest-homeassistant-custom-component 0.13.375 :
+      # toute la suite échouait avant de démarrer (21/12/2026). À retirer quand le paquet de tests suivra.
+      - run: python -m pip install pytest-homeassistant-custom-component "habluetooth<10"
       - run: python -m pytest -q
